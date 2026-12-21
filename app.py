@@ -25,8 +25,11 @@ from windows import Instance, protect
 
 VERSION = "0.1.0"
 LOGGER = logging.getLogger("RHWoWSync")
-ICON_PATH = Path(__file__).resolve().parent / "RHWoW.png"
-WINDOW_ICON_PATH = Path(__file__).resolve().parent / "RHWoW.ico"
+# Compact logo for tray and app icons
+ICON_PATH = Path(__file__).resolve().parent / "RHWoWFToolsLogo-Compact.png"
+WINDOW_ICON_PATH = Path(__file__).resolve().parent / "RHWoWFToolsLogo-Compact.ico"
+# Header logo for in-app display (wider format)
+HEADER_LOGO_PATH = Path(__file__).resolve().parent / "RHWoWFToolsLogo-Header.png"
 
 
 def validate_paths(saved: Path, toc: Path) -> Path:
@@ -96,8 +99,27 @@ class Application:
         window = self.window = tk.Toplevel(self.root)
         window.iconbitmap(str(WINDOW_ICON_PATH))
         window.title("RH - WoW Forever Tools Sync " + VERSION)
-        window.geometry("760x510")
+        window.geometry("760x620")
         window.protocol("WM_DELETE_WINDOW", window.withdraw)
+        
+        # Add header with logo
+        header = ttk.Frame(window)
+        header.pack(fill="x", padx=16, pady=(16, 12))
+        
+        try:
+            from PIL import ImageTk
+            logo_img = Image.open(HEADER_LOGO_PATH)
+            # Scale the logo to fit nicely (about 50 pixels high)
+            logo_img.thumbnail((400, 50), Image.Resampling.LANCZOS)
+            logo_photo = ImageTk.PhotoImage(logo_img)
+            logo_label = ttk.Label(header, image=logo_photo)
+            logo_label.image = logo_photo  # Keep a reference
+            logo_label.pack(anchor="w")
+        except Exception:
+            # Fallback if logo can't be loaded
+            ttk.Label(header, text="RH - WoW Forever Tools Sync", font=("Arial", 14, "bold")).pack(anchor="w")
+        
+        # Main content area
         panel = ttk.Frame(window, padding=16)
         panel.pack(fill="both", expand=True)
         ttk.Label(panel, textvariable=self.status, wraplength=700).pack(anchor="w", pady=(0, 12))
