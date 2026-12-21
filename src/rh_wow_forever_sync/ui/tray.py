@@ -144,6 +144,11 @@ class Application:
         self.status = tk.StringVar(value=t("status_not_configured"))
         self.config_path = directory / "config.json"
         self.config = json.loads(self.config_path.read_text(encoding="utf-8")) if self.config_path.exists() else None
+        
+        # Load language from config if available
+        if self.config and "language" in self.config:
+            set_language(self.config["language"])
+        
         self.last_notice = ""
         self.icon = pystray.Icon("RHWoWSync", icon_image("#d7ba78"), t("app_title"),
                                  menu=pystray.Menu(
@@ -228,18 +233,47 @@ class Application:
                 f"{t('label_revoke')}\n\n"
                 f"{t('label_config_location')}: {self.directory}"
             )
-            box = tk.Text(panel, height=16, wrap="word", bg=BG_SECONDARY, fg=TEXT_SECONDARY,
+            box = tk.Text(panel, height=14, wrap="word", bg=BG_SECONDARY, fg=TEXT_SECONDARY,
                          font=("Arial", 9), relief="flat", borderwidth=1, insertbackground=ACCENT_GOLD)
             box.insert("1.0", text)
             box.configure(state="disabled")
             box.pack(fill="both", expand=True, pady=(0, 12))
             
+            # Language selection and Sync button row
+            button_frame = tk.Frame(panel, bg=BG_PRIMARY)
+            button_frame.pack(fill="x", pady=(0, 12))
+            
+            # Language selector
+            lang_label = tk.Label(button_frame, text=t("config_language") + ":", fg=ACCENT_GOLD, 
+                                 bg=BG_PRIMARY, font=("Arial", 9, "bold"))
+            lang_label.pack(side="left", padx=(0, 8))
+            
+            current_lang = self.config.get("language", "de") if self.config else "de"
+            lang_var = tk.StringVar(value=current_lang)
+            
+            def change_language(lang):
+                set_language(lang)
+                if self.config:
+                    self.config["language"] = lang
+                    atomic_write(self.config_path, json.dumps(self.config, ensure_ascii=True, indent=2))
+                window.destroy()
+                self.show()
+            
+            for lang_code, lang_name in [("de", "Deutsch"), ("en", "English")]:
+                lang_radio = tk.Radiobutton(button_frame, text=lang_name, variable=lang_var, 
+                                           value=lang_code,
+                                           fg=TEXT_PRIMARY, bg=BG_PRIMARY, selectcolor=BG_SECONDARY,
+                                           activebackground=BG_PRIMARY, activeforeground=ACCENT_GOLD,
+                                           font=("Arial", 9),
+                                           command=lambda lang=lang_code: change_language(lang))
+                lang_radio.pack(side="left", padx=(0, 16))
+            
             # Sync button with website styling
-            sync_btn = tk.Button(panel, text=t("btn_sync_now"), command=self.wake.set,
+            sync_btn = tk.Button(button_frame, text=t("btn_sync_now"), command=self.wake.set,
                                bg=ACCENT_GOLD, fg="#171710", font=("Arial", 10, "bold"),
                                relief="flat", padx=12, pady=8, cursor="hand2",
                                activebackground="#e9cf92", activeforeground="#171710")
-            sync_btn.pack(anchor="w")
+            sync_btn.pack(side="right")
             return
         
         # Setup mode - simplified form
@@ -272,6 +306,23 @@ class Application:
                                           filedialog.askdirectory(parent=window, title=t("msg_select_forever_folder"))
                                       ))
                 browse_btn.pack(side="right")
+        
+        # Language selection
+        lang_label = tk.Label(panel, text=t("config_language"), fg=ACCENT_GOLD, bg=BG_PRIMARY,
+                             font=("Arial", 9, "bold"))
+        lang_label.pack(anchor="w", pady=(12, 4))
+        
+        lang_var = tk.StringVar(value=get_language())
+        lang_frame = tk.Frame(panel, bg=BG_PRIMARY)
+        lang_frame.pack(fill="x", pady=(0, 12))
+        
+        for lang_code, lang_name in [("de", "Deutsch"), ("en", "English")]:
+            lang_radio = tk.Radiobutton(lang_frame, text=lang_name, variable=lang_var, value=lang_code,
+                                       fg=TEXT_PRIMARY, bg=BG_PRIMARY, selectcolor=BG_SECONDARY,
+                                       activebackground=BG_PRIMARY, activeforeground=ACCENT_GOLD,
+                                       font=("Arial", 9),
+                                       command=lambda lang=lang_code: set_language(lang))
+            lang_radio.pack(anchor="w", side="left", padx=(0, 16))
         
         # Consent checkbox
         consent = tk.BooleanVar(value=False)
@@ -311,7 +362,8 @@ class Application:
                 config = dict(api=api_base, connection=connection, account=account_id,
                               saved=str(saved.resolve()), toc=str(toc.resolve()), inbox=str(inbox),
                               device=response["device"]["id"],
-                              token=base64.b64encode(protect(token.encode("ascii"))).decode("ascii"))
+                              token=base64.b64encode(protect(token.encode("ascii"))).decode("ascii"),
+                              language=lang_var.get())
                 atomic_write(self.config_path, json.dumps(config, ensure_ascii=True, indent=2))
                 self.config = config
                 window.destroy()
