@@ -124,6 +124,85 @@ def validate_addon_folder(forever_folder: Path) -> tuple[Path, Path, Path]:
     return saved, toc, inbox
 
 
+def find_addon_files(forever_folder: Path, addon_slug: str) -> tuple[Path, Path, Path] | None:
+    """Find addon files by slug in the _forever_ folder.
+    
+    Returns:
+        Tuple of (saved_vars_path, toc_path, inbox_path) or None if not found
+    """
+    try:
+        addons_path = forever_folder / "Interface" / "AddOns"
+        if not addons_path.exists():
+            return None
+        
+        # Find addon folder matching the slug
+        addon_folder = None
+        for folder in addons_path.iterdir():
+            if folder.is_dir() and folder.name.lower() == addon_slug.lower():
+                addon_folder = folder
+                break
+        
+        if not addon_folder:
+            return None
+        
+        # Find .toc file
+        toc_files = list(addon_folder.glob("*.toc"))
+        if not toc_files:
+            return None
+        
+        toc = toc_files[0]
+        addon_name = toc.stem
+        
+        # Find SavedVariables
+        wtf_path = forever_folder / "WTF" / "Account"
+        if not wtf_path.exists():
+            return None
+        
+        saved = None
+        for account_path in wtf_path.glob("*"):
+            if account_path.is_dir():
+                saved_vars_path = account_path / "SavedVariables"
+                if saved_vars_path.exists():
+                    lua_file = saved_vars_path / f"{addon_name}.lua"
+                    if lua_file.exists():
+                        saved = lua_file
+                        break
+        
+        if not saved:
+            return None
+        
+        # Find inbox
+        inbox = addon_folder / "Core" / "SyncInbox.lua"
+        if not inbox.exists():
+            return None
+        
+        return saved, toc, inbox
+    except (OSError, ValueError):
+        return None
+
+
+def fetch_available_addons(api_base: str) -> list[dict]:
+    """Fetch available addons from the API.
+    
+    Returns:
+        List of dicts with 'id', 'slug', 'name', 'sync' keys
+    """
+    try:
+        import urllib.request
+        import urllib.error
+        import json
+        
+        url = api_base.rstrip("/") + "/addons"
+        request = urllib.request.Request(url, method="GET",
+                                        headers={"Accept": "application/json",
+                                                "User-Agent": "RHWoWSyncCompanion/1.0"})
+        with urllib.request.urlopen(request, timeout=5) as response:
+            data = json.loads(response.read(1024 * 1024))
+        return data.get("addons", []) if isinstance(data, dict) else []
+    except (Exception,):
+        return []
+
+
 def icon_image(color: str) -> Image.Image:
     with Image.open(_get_icon_path()) as source:
         image = source.convert("RGBA").resize((64, 64), Image.Resampling.LANCZOS)
@@ -309,6 +388,78 @@ class Application:
                                       ))
                 browse_btn.pack(side="right")
         
+        # Addons section - dynamically fetched from API
+        addons_label = tk.Label(panel, text=t("label_select_addons"), fg=ACCENT_GOLD, bg=BG_PRIMARY,
+                               font=("Arial", 9, "bold"))
+        addons_label.pack(anchor="w", pady=(12, 4))
+        
+        # Create scrollable frame for addons
+        addons_container = tk.Frame(panel, bg=BG_SECONDARY, highlightthickness=1,
+                                    highlightbackground=BORDER_COLOR)
+        addons_container.pack(fill="x", padx=0, pady=(0, 12))
+        
+        # Canvas with scrollbar for many addons
+        addons_canvas = tk.Canvas(addons_container, bg=BG_SECONDARY, highlightthickness=0,
+                                 height=120)
+        scrollbar = tk.Scrollbar(addons_container, orient="vertical", bg=BG_PRIMARY,
+                                activebackground=ACCENT_GOLD)
+        addons_frame = tk.Frame(addons_canvas, bg=BG_SECONDARY)
+        
+        addons_frame.bind("<Configure>", lambda e: addons_canvas.configure(
+            scrollregion=addons_canvas.bbox("all")))
+        addons_canvas.create_window((0, 0), window=addons_frame, anchor="nw")
+        addons_canvas.config(yscrollcommand=scrollbar.set)
+        scrollbar.config(command=addons_canvas.yview)
+        
+        addons_canvas.pack(side="left", fill="both", expand=True)
+        scrollbar.pack(side="right", fill="y")
+        
+        addon_vars: dict[str, tk.BooleanVar] = {}
+        api_base = "https://robin.fam-handle.at/WoWAddons/api/v1"
+        available_addons = fetch_available_addons(api_base)
+        
+        # If no addons could be fetched, show a notice to the user
+        if not available_addons:
+            no_addons_label = tk.Label(addons_frame, 
+                                      text="(API nicht verfügbar oder keine Addons)", 
+                                      fg=TEXT_SECONDARY, bg=BG_SECONDARY, font=("Arial", 8))
+            no_addons_label.pack(anchor="w", padx=8, pady=4)
+        
+        def on_addon_toggle(addon_slug: str, is_checked: tk.BooleanVar):
+            """When an addon checkbox is toggled, search for its files."""
+            if not is_checked.get():
+                return
+            
+            folder = fields["folder"].get().strip()
+            if not folder:
+                messagebox.showinfo(t("app_title"), t("msg_select_folder_first"), parent=window)
+                is_checked.set(False)
+                return
+            
+            try:
+                result = find_addon_files(Path(folder), addon_slug)
+                if not result:
+                    messagebox.showwarning(t("app_title"), 
+                                          t("err_folder_validation", f"Addon '{addon_slug}' nicht in diesem Ordner gefunden"), 
+                                          parent=window)
+                    is_checked.set(False)
+            except Exception as e:
+                messagebox.showerror(t("app_title"), str(e), parent=window)
+                is_checked.set(False)
+        
+        for addon in available_addons:
+            if addon.get("sync", {}).get("supported"):
+                addon_var = tk.BooleanVar(value=False)
+                addon_vars[addon["slug"]] = addon_var
+                
+                addon_check = tk.Checkbutton(addons_frame, text=addon["name"], variable=addon_var,
+                                            fg=TEXT_PRIMARY, bg=BG_SECONDARY, selectcolor=BG_PRIMARY,
+                                            activebackground=BG_SECONDARY, activeforeground=ACCENT_GOLD,
+                                            font=("Arial", 9),
+                                            command=lambda slug=addon["slug"], var=addon_var: 
+                                                   on_addon_toggle(slug, var))
+                addon_check.pack(anchor="w", padx=8, pady=4)
+        
         # Language selection
         lang_label = tk.Label(panel, text=t("config_language"), fg=ACCENT_GOLD, bg=BG_PRIMARY,
                              font=("Arial", 9, "bold"))
@@ -351,8 +502,18 @@ class Application:
                 if not values["folder"]:
                     raise SyncError(t("err_select_folder"))
                 
-                # Find .toc, .lua, and inbox from the folder
-                saved, toc, inbox = validate_addon_folder(Path(values["folder"]))
+                # Get selected addons
+                selected_addons = [slug for slug, var in addon_vars.items() if var.get()]
+                if not selected_addons:
+                    raise SyncError(t("err_no_addon"))
+                
+                # For now, use the first selected addon (can be extended later for multi-addon support)
+                addon_slug = selected_addons[0]
+                addon_files = find_addon_files(Path(values["folder"]), addon_slug)
+                if not addon_files:
+                    raise SyncError(t("err_folder_validation", f"Addon '{addon_slug}' nicht gefunden"))
+                
+                saved, toc, inbox = addon_files
                 
                 db = read_saved(saved)
                 account_id = db.get("syncAccountId")
@@ -372,7 +533,8 @@ class Application:
                               saved=str(saved.resolve()), toc=str(toc.resolve()), inbox=str(inbox),
                               device=response["device"]["id"],
                               token=base64.b64encode(protect(token.encode("ascii"))).decode("ascii"),
-                              language=lang_var.get())
+                              language=lang_var.get(),
+                              selected_addons=selected_addons)
                 atomic_write(self.config_path, json.dumps(config, ensure_ascii=True, indent=2))
                 self.config = config
                 window.destroy()

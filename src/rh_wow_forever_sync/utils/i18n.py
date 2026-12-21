@@ -94,6 +94,10 @@ TRANSLATIONS = {
         "label_revoke": "Geräte-Zugriff auf der Website widerrufen falls nötig.",
         "label_config_location": "Lokale Konfiguration, Warteschlange und Logs",
         
+        # Addon selection
+        "label_select_addons": "Addons zum Synchronisieren",
+        "msg_select_folder_first": "Bitte wähle zuerst einen Ordner aus",
+        
         # Notifications
         "notify_configured": "Konfiguration abgeschlossen",
         "notify_synced": "Synchronisierung abgeschlossen",
@@ -192,6 +196,10 @@ TRANSLATIONS = {
         "label_exit_tool": "",
         "label_revoke": "Revoke device access on the website if needed.",
         "label_config_location": "Local config, queue and logs",
+        
+        # Addon selection
+        "label_select_addons": "Addons to sync",
+        "msg_select_folder_first": "Please select a folder first",
         
         # Notifications
         "notify_configured": "Configuration complete",
