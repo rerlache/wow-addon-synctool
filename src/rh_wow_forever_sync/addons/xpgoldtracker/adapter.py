@@ -1,11 +1,14 @@
 # -*- coding: utf-8 -*-
 """XPGoldTracker addon sync adapter - device-to-server only."""
 
+import logging
 from pathlib import Path
 
 from ..base import AddonAdapter
 from .manifest import ADDON_NAME, ADDON_ID, DISPLAY_NAME, DESCRIPTION
-from .reader import read_xp_saved, extract_xp_snapshot
+from .reader import LuaDataError, read_xp_saved, extract_xp_snapshot
+
+LOGGER = logging.getLogger("RHWoWSync")
 
 
 class XPGoldTrackerAdapter(AddonAdapter):
@@ -21,16 +24,19 @@ class XPGoldTrackerAdapter(AddonAdapter):
         """Return the human-readable addon name."""
         return DISPLAY_NAME
 
-    def validate_forever_folder(self, forever_folder: Path) -> dict:
+    def validate_forever_folder(self, forever_folder: Path, addon_name: str = None) -> dict:
         """
         Validate the _forever_ folder structure for XPGoldTracker.
         
         Expected structure:
             _forever_/
-            └── WTF/Account/<Account>/<Realm>/<Character>/SavedVariables/XPGoldTracker.lua
+            └── WTF/Account/<Account>/SavedVariables/XPGoldTracker.lua
         
-        Note: XPGoldTracker uses SavedVariablesPerCharacter, so each character has its own file.
-        This method finds characters with XPGoldTracker data.
+        Note: XPGoldTracker stores account-wide data (not per-character).
+
+        Args:
+            forever_folder: Path to the _forever_ folder
+            addon_name: Exact addon name from catalog (e.g., 'XPGoldTracker')
         
         Returns:
             dict: Contains list of characters with their saved file paths
@@ -45,10 +51,29 @@ class XPGoldTrackerAdapter(AddonAdapter):
         if not wtf_path.exists():
             raise FileNotFoundError("WTF\\Account folder not found in _forever_")
         
-        # Find all XPGoldTracker.lua files (per-character)
-        xp_lua_files = list(wtf_path.glob("*/*/SavedVariables/XPGoldTracker.lua"))
+        # Use addon_name from catalog if provided, fallback to ADDON_NAME
+        expected_filename = addon_name or ADDON_NAME
+        expected_filename_lower = expected_filename.lower()
+
+        # Find XPGoldTracker.lua in WTF/Account/<Account>/SavedVariables (like SagaLog)
+        xp_lua_files = []
+        for account_path in wtf_path.glob("*"):
+            if account_path.is_dir():
+                saved_vars_path = account_path / "SavedVariables"
+                if saved_vars_path.exists():
+                    # Try exact match first
+                    exact_file = saved_vars_path / f"{expected_filename}.lua"
+                    if exact_file.exists():
+                        xp_lua_files.append(exact_file)
+                    else:
+                        # Fallback: case-insensitive search
+                        for lua_file in saved_vars_path.iterdir():
+                            if lua_file.is_file() and lua_file.name.lower() == f"{expected_filename_lower}.lua":
+                                xp_lua_files.append(lua_file)
+                                break
+
         if not xp_lua_files:
-            raise FileNotFoundError("XPGoldTracker.lua not found in any SavedVariables folder")
+            raise FileNotFoundError(f"{expected_filename}.lua not found in WTF/Account/*/SavedVariables")
         
         return {
             "xp_lua_files": xp_lua_files,
@@ -63,41 +88,46 @@ class XPGoldTrackerAdapter(AddonAdapter):
             lua_file: Path to XPGoldTracker.lua file
         
         Returns:
-            dict: Parsed SavedVariablesPerCharacter data
+            dict: Parsed account-wide SavedVariables data
         """
         return read_xp_saved(lua_file)
 
-    def extract_characters(self, forever_folder: Path) -> list:
+    def extract_characters(self, forever_folder: Path, addon_name: str = None) -> list:
         """
         Extract all characters with XPGoldTracker data from the _forever_ folder.
         
         Args:
             forever_folder: Path to the _forever_ folder
+            addon_name: Name of the addon from catalog (e.g., 'XPGoldTracker')
         
         Returns:
             list: Snapshots of characters ready for upload (without GUID = skipped)
         """
         characters = []
-        try:
-            validation = self.validate_forever_folder(forever_folder)
-            xp_lua_files = validation.get("xp_lua_files", [])
-        except (ValueError, FileNotFoundError):
-            return characters
+        validation = self.validate_forever_folder(forever_folder, addon_name)
+        xp_lua_files = validation["xp_lua_files"]
         
         for lua_file in xp_lua_files:
-            try:
-                data = self.read_saved_variables(lua_file)
-                # XPGoldDB is SavedVariablesPerCharacter, so the data is for one character
-                # Try to extract both totals and session
-                if isinstance(data, dict):
-                    snapshot = extract_xp_snapshot(data)
-                    if snapshot:
-                        # Add file path for reference
-                        snapshot["_lua_file"] = str(lua_file)
-                        characters.append(snapshot)
-            except Exception:
-                # Skip characters with read errors
-                continue
+            data = self.read_saved_variables(lua_file)
+            for guid, character in data["chars"].items():
+                if not isinstance(guid, str) or not guid or not isinstance(character, dict):
+                    raise LuaDataError("Invalid XPGoldTracker character entry")
+                version = character.get("schemaVersion")
+                if type(version) is not int or not 0 <= version <= 10:
+                    raise LuaDataError("Unsupported XPGoldTracker character schema")
+                identity = character.get("character")
+                if not isinstance(identity, dict):
+                    LOGGER.warning("XPGoldTracker character %s has no identity; skipping", guid)
+                    continue
+                if (character.get("guid") != guid or identity.get("identityConflict")
+                        or identity.get("guid") != guid):
+                    raise LuaDataError("Conflicting XPGoldTracker character GUID")
+                snapshot = extract_xp_snapshot(character)
+                if not snapshot:
+                    LOGGER.warning("XPGoldTracker character %s has no snapshot; skipping", guid)
+                    continue
+                snapshot["_lua_file"] = str(lua_file)
+                characters.append(snapshot)
         
         return characters
 

@@ -10,10 +10,10 @@ MAX_BYTES = 16 * 1024 * 1024
 
 def read_xp_saved(path: Path) -> dict:
     """
-    Read XPGoldTracker SavedVariables from XPGoldDB variable.
+    Read account-wide XPGoldTracker SavedVariables.
     
     Returns:
-        dict: The complete XPGoldDB table with all saved data
+        dict: The complete XPGoldTrackerDB table with all saved data
     """
     before = path.stat()
     if before.st_size > MAX_BYTES:
@@ -23,7 +23,12 @@ def read_xp_saved(path: Path) -> dict:
     after = path.stat()
     if (before.st_ino, before.st_mtime_ns, before.st_size) != (after.st_ino, after.st_mtime_ns, after.st_size):
         raise LuaDataError("WoW is writing SavedVariables; retrying later")
-    return Reader(source).assignment(b"XPGoldDB")
+    data = Reader(source).assignment(b"XPGoldTrackerDB")
+    if type(data.get("schemaVersion")) is not int or data["schemaVersion"] != 1:
+        raise LuaDataError("Unsupported XPGoldTracker account schema")
+    if not isinstance(data.get("chars"), dict):
+        raise LuaDataError("Invalid XPGoldTracker character table")
+    return data
 
 
 def extract_xp_snapshot(character_data: dict) -> dict:

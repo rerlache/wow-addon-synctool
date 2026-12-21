@@ -152,8 +152,12 @@ class MultiAddonSyncOrchestrator:
         if not adapter:
             raise ValueError(f"No adapter for addon: {addon_id}")
 
+        # Get addon info from catalog (includes correct name from database)
+        addon_info = self.catalog.get_supported_addon(addon_id)
+        addon_name = addon_info.get("name") if addon_info else None
+
         # Extract characters for this addon
-        characters = adapter.extract_characters(forever_folder)
+        characters = adapter.extract_characters(forever_folder, addon_name)
         if not characters:
             logger.warning(f"No characters found for addon: {addon_id}")
             return {

@@ -17,6 +17,8 @@ Part of the **RH - WoW Forever Tools** suite of World of Warcraft addons crafted
 - 🪟 **System Tray**: Lightweight Windows system tray application
 - 🧩 **Modular**: Addon-agnostic design supporting multiple addons with web-sync
 
+The XPGoldTracker reader supports its account-wide GUID-keyed SavedVariables. The current tray pairing and sync workflow still uses SagaLog only; selecting or uploading XPGoldTracker is not yet integrated.
+
 ## Quick Start
 
 ### Requirements
