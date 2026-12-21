@@ -85,16 +85,7 @@ Write-Host ""
 
 Push-Location $PSScriptRoot
 try {
-    & $PythonPath -m PyInstaller --noconfirm --clean --onefile --windowed `
-        --name RHWoWSync --hidden-import pystray._win32 `
-        --copy-metadata Pillow --copy-metadata pystray `
-        --icon assets/RHWoWFToolsLogo-Compact.ico `
-        --add-data "assets/RHWoWFToolsLogo-Compact.png;assets" `
-        --add-data "assets/RHWoWFToolsLogo-Compact.ico;assets" `
-        --add-data "assets/RHWoWFToolsLogo-Header.png;assets" `
-        --add-data "assets/RHWoWFToolsLogo-Square.png;assets" `
-        --distpath $OutputDirectory `
-        "src/rh_wow_forever_sync/__main__.py"
+    & $PythonPath -m PyInstaller --noconfirm --clean --distpath $OutputDirectory RHWoWSync.spec
     
     if ($LASTEXITCODE -ne 0) {
         throw 'EXE-Build fehlgeschlagen. Abhängigkeiten prüfen und eine laufende RHWoWSync.exe beenden.'

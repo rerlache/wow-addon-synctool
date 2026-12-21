@@ -24,8 +24,8 @@ from ..addons.sagalog.reader import read_saved
 from ..core.synchronization.engine import GUID, Api, Engine, Store, SyncError, atomic_write
 from ..utils.windows import Instance, protect
 from ..utils.i18n import t, set_language, get_language
+from ..version import __version__ as VERSION
 
-VERSION = "0.1.0"
 LOGGER = logging.getLogger("RHWoWSync")
 
 # Asset paths will be resolved at runtime when needed

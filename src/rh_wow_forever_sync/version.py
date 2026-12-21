@@ -39,7 +39,7 @@ __long_description__ = (
 # ============================================================================
 # COPYRIGHT & LICENSE
 # ============================================================================
-__copyright__ = "Copyright (c) 2024 Robin Handle. All rights reserved."
+__copyright__ = "Copyright (c) 2026 Robin Handle. All rights reserved."
 __license__ = "Proprietary"
 
 # ============================================================================
@@ -59,6 +59,7 @@ __platforms__ = ["Windows"]
 # ============================================================================
 # DERIVED VALUES (Auto-Generated - Do NOT edit)
 # ============================================================================
+
 
 def _parse_version():
     """Parse semantic version into components."""

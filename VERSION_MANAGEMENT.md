@@ -9,11 +9,8 @@ Dieses Projekt nutzt **zentrale Versionsverwaltung** – alle Versionen und Meta
 **Einzige Versionsdatei:** [`src/rh_wow_forever_sync/version.py`](src/rh_wow_forever_sync/version.py)
 
 ```python
-VERSION = "1.0.0"
-AUTHOR = "rerlache"
-COPYRIGHT = "Copyright (c) 2024 rerlache"
-PROJECT_NAME = "RH Forever Sync"
-DESCRIPTION = "World of Warcraft addon synchronization tool"
+__version__ = "1.0.0"
+__version_info__ = (1, 0, 0)
 ```
 
 ---
@@ -22,9 +19,9 @@ DESCRIPTION = "World of Warcraft addon synchronization tool"
 
 | Komponente | Liest Version Von | Nutzt Für |
 |-----------|------------------|-----------|
-| **Build-Script** (`build.ps1`) | `version.py` | EXE-Dateiname, Versionsnummer in Info |
-| **Release-Workflow** (`.github/workflows/release.yml`) | `version.py` | Validierung, GitHub Release, ZIP-Namen |
-| **Python-Paket** (`__init__.py`) | `version.py` | Runtime `--version` Flag |
+| **Build-Script** (`build.ps1`) und CI | `version.py` über `RHWoWSync.spec` | Windows-Dateieigenschaften der EXE |
+| **Release-Workflow** (`.github/workflows/release.yml`) | Git-Tag | GitHub Release und ZIP-Namen |
+| **Anwendung** (`ui/tray.py`) | `version.py` | Fenstertitel und Laufzeitprüfung |
 | **Changelog** (`CHANGELOG.md`) | Manuell | Dokumentation der Änderungen pro Version |
 
 ---
@@ -58,7 +55,8 @@ GitHub Actions startet automatisch den Release-Workflow! 🎉
 
 **Schritt 1:** `version.py` aktualisieren
 ```python
-VERSION = "1.0.1"  # Alte Version war "1.0.0"
+__version__ = "1.0.1"
+__version_info__ = (1, 0, 1)
 ```
 
 **Schritt 2:** Git-Tag erstellen
@@ -93,16 +91,12 @@ git push origin main --tags
 
 ### Version im Build überprüfen
 ```powershell
-# Beim Ausführen zeigt build.ps1 die Version:
 .\build.ps1
-# Output: ✓ Version gelesen: 1.0.0
+(Get-Item .\dist\RHWoWSync.exe).VersionInfo
 ```
 
 ### Version in der EXE überprüfen
-```bash
-RHWoWSync.exe --version
-# Output: RH Forever Sync v1.0.0
-```
+Die Version steht auch im Konfigurationsfenster und in den Windows-Dateieigenschaften.
 
 ### Git-Tags überprüfen
 ```bash
