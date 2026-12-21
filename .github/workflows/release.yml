@@ -97,14 +97,26 @@ jobs:
         $version = "${{ steps.version.outputs.version }}"
         $changelog = Get-Content "version_notes.txt" -Raw
         
-        # Erstelle Release mit gh CLI
-        gh release create "v${version}" `
-          --title "RH WoW Forever Sync v${version}" `
-          --notes "$changelog" `
-          "dist/RHWoWSync.exe" `
-          "${{ env.ZIP_FILE }}"
+        # Überprüfe ob Release bereits existiert
+        $existingRelease = gh release view "v${version}" 2>&1
+        if ($LASTEXITCODE -eq 0) {
+          Write-Host "ℹ Release v${version} already exists, uploading assets..." -ForegroundColor Cyan
+          # Release existiert, versuche Assets hochzuladen
+          gh release upload "v${version}" `
+            "dist/RHWoWSync.exe" `
+            "${{ env.ZIP_FILE }}" `
+            --clobber 2>&1 | Write-Host
+        } else {
+          Write-Host "📦 Creating new release v${version}..." -ForegroundColor Cyan
+          # Release existiert nicht, erstelle mit Assets
+          gh release create "v${version}" `
+            --title "RH WoW Forever Sync v${version}" `
+            --notes "$changelog" `
+            "dist/RHWoWSync.exe" `
+            "${{ env.ZIP_FILE }}" 2>&1 | Write-Host
+        }
         
-        Write-Host "✓ Release v${version} created successfully" -ForegroundColor Green
+        Write-Host "✓ Release v${version} ready" -ForegroundColor Green
     
     - name: Upload release artifacts (for backup)
       uses: actions/upload-artifact@v4
