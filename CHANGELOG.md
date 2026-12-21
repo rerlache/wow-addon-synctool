@@ -50,3 +50,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Notes
 
 This is the foundation for the RH - WoW Forever Tools ecosystem. The sync client is designed to support multiple addons with web synchronization capabilities, starting with SagaLog and expanding to other addons as they receive sync support.
+
