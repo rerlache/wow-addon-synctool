@@ -15,51 +15,154 @@ Part of the **RH - WoW Forever Tools** suite of World of Warcraft addons crafted
 - 🛡️ **Safe**: Atomic writes, never touches SavedVariables directly
 - 🎮 **Multi-Character**: Sync all characters in a WoW account
 - 🪟 **System Tray**: Lightweight Windows system tray application
-- 🧩 **Multi-Addon Ready**: Designed to support multiple addons with web-sync
+- 🧩 **Modular**: Addon-agnostic design supporting multiple addons with web-sync
 
 ## Quick Start
 
 ### Requirements
 
-- Python 3.11+
+- Python 3.12+
 - Windows OS
 - An addon with sync support and a compatible web API
 
 ### Installation
 
 1. Clone this repository
-2. Install dependencies:
+2. Create and activate virtual environment:
+   ```bash
+   python -m venv .venv
+   .venv\Scripts\activate
+   ```
+
+3. Install dependencies:
    ```bash
    pip install -r requirements.txt
    ```
 
-3. Run the application:
+4. Run the application:
    ```bash
-   python app.py
+   python -m rh_wow_forever_sync
    ```
 
-### Configuration
+### Building Windows Executable
 
-1. Select your addon's SavedVariables file and `.toc` file
-2. Enter your web API base URL (HTTPS required)
-3. Generate a device-pairing code from the web portal
-4. Enter the pairing code in the tool
-5. Copy the connection command into WoW and `/reload`
+```powershell
+.\build.ps1 -OutputDirectory "dist"
+```
+
+This creates a standalone `dist\RHWoWSync\RHWoWSync.exe` with no Python installation required.
 
 ## Project Structure
 
 ```
-├── app.py              # Main Windows tray application entry point
-├── sync.py             # Core synchronization engine
-├── lua_data.py         # Lua SavedVariables parser
-├── windows.py          # Windows-specific utilities
-├── requirements.txt    # Python dependencies
-├── build.ps1           # PowerShell build script for executable
-├── SagaLogSync.spec    # PyInstaller specification
-└── tests/              # Test suite
+src/rh_wow_forever_sync/
+├── __init__.py          # Package info and version
+├── __main__.py          # Entry point for python -m execution
+├── ui/
+│   └── tray.py         # Tkinter + pystray Windows tray UI
+├── core/
+│   ├── synchronization/
+│   │   └── engine.py   # Core sync logic and API client
+│   ├── api/            # API client (placeholder)
+│   ├── authentication/ # Authentication (placeholder)
+│   ├── config/         # Configuration management (placeholder)
+│   ├── logging/        # Logging setup (placeholder)
+│   └── wow/            # WoW-specific helpers (placeholder)
+├── addons/
+│   ├── base.py         # AddonAdapter abstract base class
+│   ├── registry.py     # Addon registration system
+│   ├── sagalog/
+│   │   ├── adapter.py  # SagaLog validation, path resolution
+│   │   ├── manifest.py # Addon metadata (name, ID, version)
+│   │   └── reader.py   # Lua SavedVariables parser
+│   └── xpgoldtracker/  # Placeholder for future addon
+└── utils/
+    └── windows.py      # Windows DPAPI encryption, Mutex
+
+assets/                 # Application resources
+├── RHWoWFToolsLogo-Compact.png   # Tray icon source
+├── RHWoWFToolsLogo-Compact.ico   # Window/file icon
+├── RHWoWFToolsLogo-Header.png    # UI header image
+└── RHWoWFToolsLogo-Square.png    # Square variant
+
+build.ps1              # PowerShell build script for executable
+setup.py               # Package configuration for installation
+requirements.txt       # Python dependencies
 ```
 
+## Configuration
+
+When you run the sync tool:
+
+1. **Select Addon Folder**: Choose the `_forever_` folder (or the game edition folder for your WoW installation)
+2. **Validation**: The tool auto-detects the addon structure:
+   - `.toc` file in `_forever_\Interface\addons\<AddonName>\`
+   - SavedVariables in `_forever_\WTF\Account\<Account>\SavedVariables\<AddonName>.lua`
+   - SyncInbox in `_forever_\Interface\addons\<AddonName>\Core\SyncInbox.lua`
+3. **API Setup**: Configure HTTPS connection to your web portal
+4. **Device Pairing**: Generate and exchange pairing codes with the web portal
+5. **Automatic Sync**: The tool handles sync in the background
+
 ## Development
+
+### Architecture
+
+The sync ecosystem is split into layers:
+
+- **Lua Parser** (`addons/sagalog/reader.py`): Parses WoW's Lua SavedVariables format (read-only)
+- **Addon Adapter** (`addons/*/adapter.py`): Addon-specific validation, path resolution, and sync hooks
+- **Sync Engine** (`core/synchronization/engine.py`): Handles all sync logic, conflicts, and API communication
+- **UI Layer** (`ui/tray.py`, `utils/windows.py`): Windows system tray interface and configuration
+
+### Adding a New Addon
+
+To add support for a new addon (e.g., XPGoldTracker):
+
+1. **Create addon module**:
+   ```
+   src/rh_wow_forever_sync/addons/xpgoldtracker/
+   ├── __init__.py
+   ├── manifest.py
+   ├── adapter.py
+   └── reader.py (optional, if custom SavedVariables parsing needed)
+   ```
+
+2. **Implement `manifest.py`**:
+   ```python
+   ADDON_NAME = "XPGoldTracker"
+   ADDON_ID = "xpgoldtracker"
+   SYNC_VERSION = 1
+   SYNC_FILES = ["Core/Sync.lua", "Core/SyncInbox.lua"]
+   ```
+
+3. **Implement `adapter.py`**:
+   ```python
+   from ..base import AddonAdapter
+   
+   class XPGoldTrackerAdapter(AddonAdapter):
+       addon_id = "xpgoldtracker"
+       addon_name = "XP Gold Tracker"
+       
+       def validate_forever_folder(self, folder: Path) -> dict:
+           # Validate addon structure, return {toc, saved, inbox, addon_folder}
+           ...
+       
+       def read_saved_variables(self, path: Path) -> dict:
+           # Parse SavedVariables.lua and return structured data
+           ...
+   ```
+
+4. **Register in `addons/registry.py`**:
+   ```python
+   from .xpgoldtracker.adapter import XPGoldTrackerAdapter
+   
+   ADAPTERS = {
+       "sagalog": SagaLogAdapter,
+       "xpgoldtracker": XPGoldTrackerAdapter,
+   }
+   ```
+
+5. **Update UI** (optional): Modify `ui/tray.py` to let users select which addon to sync
 
 ### Running Tests
 
@@ -67,44 +170,33 @@ Part of the **RH - WoW Forever Tools** suite of World of Warcraft addons crafted
 python -m pytest tests/
 ```
 
-### Building Windows Executable
+## Addon Integration Checklist
 
-```powershell
-.\build.ps1
-```
+For a new addon to work with this sync tool:
 
-This requires PyInstaller and creates `SagaLogSync.exe` in the `dist/` folder.
+- [ ] Addon has sync-enabled version with `Core/Sync.lua` and `Core/SyncInbox.lua`
+- [ ] Addon writes sync data in expected format: `{syncId, type, text, details, tags, done, completedAt}`
+- [ ] Web API has pairing, status, and sync endpoints (HTTPS)
+- [ ] Addon adapter created with `validate_forever_folder()` and `read_saved_variables()`
+- [ ] Adapter registered in `addons/registry.py`
+- [ ] `.toc` file includes both sync support files in file list
 
-## Architecture
+## Deployment
 
-The sync tool consists of three main components:
+The built `dist\RHWoWSync\` directory is fully standalone:
+- No Python installation required
+- No external dependencies needed
+- Just copy to desired location and run `RHWoWSync.exe`
 
-- **Lua Parser** (`lua_data.py`): Reads and parses WoW's Lua-format SavedVariables files
-- **Sync Engine** (`sync.py`): Handles all synchronization logic, conflict resolution, and API communication
-- **UI Layer** (`app.py`, `windows.py`): Provides Windows system tray interface and user configuration
+For end users, distribute the entire `RHWoWSync` folder.
 
-## Extending to Other Addons
+## Known Limitations
 
-This sync client is designed from the ground up to support multiple addons. To add support for a new addon:
-
-1. **Addon Requirements**:
-   - Must have a sync-enabled version that writes to `Core/SyncInbox.lua`
-   - Must write data in the expected JSON format with `syncId`, `type`, `text`, etc.
-
-2. **API Requirements**:
-   - HTTPS endpoint following the v2 API specification
-   - Device pairing endpoint
-   - Connection status endpoint
-   - Conflict resolution capability
-
-3. **Configuration Steps**:
-   - Update path validation in `app.py` as needed
-   - Register the addon in the web portal
-   - The sync engine (`sync.py`) is addon-agnostic and should work with minimal changes
-
-Currently integrated addons:
-- **SagaLog** (Tasks & History sync)
+- Windows only (uses DPAPI for credential encryption)
+- Requires HTTPS API connection
+- Supports one WoW account per installation
 
 ## License
 
 See LICENSE file for details.
+
