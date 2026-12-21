@@ -141,14 +141,16 @@ class Application:
         self.worker: threading.Thread | None = None
         self.window: tk.Toplevel | None = None
         root.iconbitmap(default=str(_get_window_icon_path()))
-        self.status = tk.StringVar(value=t("status_not_configured"))
+        
         self.config_path = directory / "config.json"
         self.config = json.loads(self.config_path.read_text(encoding="utf-8")) if self.config_path.exists() else None
         
-        # Load language from config if available
+        # Load language from config BEFORE creating UI strings
         if self.config and "language" in self.config:
             set_language(self.config["language"])
         
+        # Now create status with correct language
+        self.status = tk.StringVar(value=t("status_not_configured"))
         self.last_notice = ""
         self.icon = pystray.Icon("RHWoWSync", icon_image("#d7ba78"), t("app_title"),
                                  menu=pystray.Menu(
