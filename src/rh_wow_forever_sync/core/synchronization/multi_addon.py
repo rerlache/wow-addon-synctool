@@ -1,0 +1,222 @@
+# -*- coding: utf-8 -*-
+"""Multi-addon synchronization orchestrator."""
+
+from typing import Dict, List, Any, Optional
+from pathlib import Path
+
+from ... import addons
+from .xpgoldtracker_engine import XPGoldTrackerOutbox, XPGoldTrackerSyncEngine
+from ..api.catalog import AddonCatalog
+from ...core.logging import logger
+from ...utils.i18n import t
+
+
+class MultiAddonSyncOrchestrator:
+    """Orchestrates synchronization for multiple addons."""
+
+    def __init__(self, api_client, db_path: Path):
+        """
+        Initialize multi-addon sync orchestrator.
+        
+        Args:
+            api_client: API client for backend communication
+            db_path: Path to local database directory
+        """
+        self.api_client = api_client
+        self.db_path = db_path.resolve()
+        
+        # Initialize addon-specific components
+        self.catalog = AddonCatalog(api_client, addons)
+        self.xp_outbox = XPGoldTrackerOutbox(db_path / "xp_outbox.db")
+        self.xp_engine = XPGoldTrackerSyncEngine(api_client, self.xp_outbox)
+        
+        self._addon_engines = {
+            "xpgoldtracker": self.xp_engine,
+        }
+
+    def initialize(self) -> Dict[str, Any]:
+        """
+        Initialize sync orchestrator (fetch catalog, validate addons).
+        
+        Returns:
+            dict: Initialization status
+        """
+        result = {
+            "success": True,
+            "message": "",
+            "supported_addons": {},
+            "errors": [],
+        }
+
+        try:
+            logger.info("Fetching addon catalog...")
+            self.catalog.fetch_catalog()
+            
+            logger.info("Validating supported addons...")
+            supported = self.catalog.validate_supported_addons()
+            
+            if not supported:
+                result["errors"].append(t("err_no_supported_addons"))
+                result["success"] = False
+            else:
+                for addon_id, addon_info in supported.items():
+                    result["supported_addons"][addon_id] = addon_info
+                    logger.info(t("msg_addon_supported", addon_info["name"], addon_info["version"]))
+
+        except Exception as e:
+            result["success"] = False
+            result["errors"].append(t("err_catalog_fetch_failed", str(e)))
+            logger.error(f"Catalog initialization failed: {e}")
+
+        return result
+
+    def sync(self, connection_id: str, forever_folder: Path) -> Dict[str, Any]:
+        """
+        Synchronize all supported addons.
+        
+        Flow:
+        1. For each enabled addon:
+           a. Extract characters from addon SavedVariables
+           b. Call addon-specific sync engine
+        2. Aggregate results
+        
+        Args:
+            connection_id: Connection ID for this device
+            forever_folder: Path to _forever_ folder
+        
+        Returns:
+            dict: Aggregated sync result
+        """
+        result = {
+            "total": 0,
+            "uploaded": 0,
+            "failed": 0,
+            "not_synced": 0,
+            "errors": [],
+            "addons": {},
+        }
+
+        # Get all enabled supported addons
+        supported = self.catalog.get_all_supported()
+        if not supported:
+            result["errors"].append(t("err_no_supported_addons"))
+            return result
+
+        # Sync each addon
+        for addon_id, addon_info in supported.items():
+            if not addon_info.get("enabled", False):
+                logger.debug(f"Addon disabled: {addon_id}")
+                continue
+
+            try:
+                addon_result = self._sync_addon(
+                    addon_id, 
+                    connection_id, 
+                    forever_folder
+                )
+                
+                result["addons"][addon_id] = addon_result
+                result["total"] += addon_result.get("uploaded", 0) + addon_result.get("failed", 0)
+                result["uploaded"] += addon_result.get("uploaded", 0)
+                result["failed"] += addon_result.get("failed", 0)
+                result["not_synced"] += len(addon_result.get("not_synced", []))
+
+            except Exception as e:
+                error_msg = t("err_addon_sync_failed", addon_id, str(e))
+                result["errors"].append(error_msg)
+                result["addons"][addon_id] = {
+                    "addon": addon_id,
+                    "success": False,
+                    "error": str(e),
+                }
+                logger.error(f"Addon sync failed: {addon_id}: {e}")
+
+        return result
+
+    def _sync_addon(self, addon_id: str, connection_id: str, forever_folder: Path) -> Dict[str, Any]:
+        """
+        Synchronize a single addon.
+        
+        Args:
+            addon_id: Addon identifier
+            connection_id: Connection ID for this device
+            forever_folder: Path to _forever_ folder
+        
+        Returns:
+            dict: Addon-specific sync result
+        """
+        logger.info(f"Syncing addon: {addon_id}")
+        
+        # Get addon adapter
+        adapter = addons.registry.get(addon_id)
+        if not adapter:
+            raise ValueError(f"No adapter for addon: {addon_id}")
+
+        # Extract characters for this addon
+        characters = adapter.extract_characters(forever_folder)
+        if not characters:
+            logger.warning(f"No characters found for addon: {addon_id}")
+            return {
+                "addon": addon_id,
+                "uploaded": 0,
+                "failed": 0,
+                "not_synced": [],
+            }
+
+        # Call addon-specific sync engine
+        if addon_id == "xpgoldtracker":
+            result = self.xp_engine.sync(connection_id, characters)
+            return result
+        elif addon_id == "sagalog":
+            # SagaLog uses existing engine
+            # TODO: Integrate with existing SagaLog sync
+            logger.info("SagaLog sync handled by legacy engine")
+            return {
+                "addon": addon_id,
+                "uploaded": 0,
+                "failed": 0,
+                "not_synced": [],
+            }
+        else:
+            raise ValueError(f"No sync engine for addon: {addon_id}")
+
+    def get_addon_status(self, addon_id: str) -> Dict[str, Any]:
+        """
+        Get current status of an addon.
+        
+        Args:
+            addon_id: Addon identifier
+        
+        Returns:
+            dict: Addon status
+        """
+        addon = self.catalog.get_supported_addon(addon_id)
+        if not addon:
+            return {"error": "Addon not found"}
+
+        result = {
+            "addon_id": addon_id,
+            "name": addon.get("name"),
+            "version": addon.get("version"),
+            "enabled": addon.get("enabled", False),
+        }
+
+        # Addon-specific status
+        if addon_id == "xpgoldtracker":
+            # Get pending uploads
+            pending = self.xp_outbox.get_pending_snapshots(limit=1)
+            result["pending_snapshots"] = len(pending)
+            result["last_snapshot"] = pending[0]["created_at"] if pending else None
+
+        return result
+
+    def enable_addon(self, addon_id: str) -> bool:
+        """Enable addon for sync."""
+        return self.catalog.enable_addon(addon_id)
+
+    def disable_addon(self, addon_id: str) -> bool:
+        """Disable addon for sync."""
+        return self.catalog.disable_addon(addon_id)
+
+
+__all__ = ["MultiAddonSyncOrchestrator"]

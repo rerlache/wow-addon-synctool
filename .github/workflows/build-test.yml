@@ -26,6 +26,18 @@ jobs:
         pip install -r requirements.txt
         pip install PyInstaller pytest
     
+    - name: Get version from version.py
+      id: version
+      run: |
+        $versionContent = Get-Content "src/rh_wow_forever_sync/version.py" -Raw
+        if ($versionContent -match '__version__\s*=\s*"([^"]+)"') {
+          $version = $matches[1]
+          echo "version=$version" >> $env:GITHUB_OUTPUT
+          Write-Host "✓ Version: $version" -ForegroundColor Green
+        } else {
+          throw "VERSION not found in version.py"
+        }
+    
     - name: Run tests
       run: |
         pytest tests/ -v --tb=short
@@ -58,8 +70,8 @@ jobs:
         Write-Host "✓ Size: $(((Get-Item $exe).Length / 1MB).ToString('F2')) MB"
     
     - name: Upload build artifacts
-      uses: actions/upload-artifact@v3
+      uses: actions/upload-artifact@v4
       with:
-        name: build-test-${{ github.ref_name }}
+        name: RHWoWSync-${{ steps.version.outputs.version }}-${{ github.ref_name }}
         path: dist/RHWoWSync.exe
         retention-days: 7
