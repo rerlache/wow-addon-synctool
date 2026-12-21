@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- XPGoldTracker-Addon-Support (einseitige Synchronisierung: Gerät → Server)
+- Dynamisches Addon-Registry-System für erweiterbare Multi-Addon-Unterstützung
+- Validierung von SavedVariablesPerCharacter-Daten mit GUID-Prüfung
+- Snapshot-Extraktion mit Item-Limit und Zone-Mapping
+- Automatischer Build mit PyInstaller (Single-File EXE, 22MB)
+
+### Changed
+- Projekstruktur umgestellt auf modulares Addon-System (`src/rh_wow_forever_sync/addons/`)
+- Build.ps1 optimiert für `--onefile` PyInstaller-Output
+- Verbesserte Fehlerbehandlung bei nicht aktiver Virtual Environment
+
+### Fixed
+- Build-Fehler durch Cleanup des dist-Ordners bei aktiven EXE-Prozessen
+
 ## [0.1.0] - 2026-12-21
 
 ### Added
@@ -12,7 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Support for multi-addon synchronization framework
 - Windows system tray application
 - Device pairing and secure token management
-- Bidirectional sync with web portal
+- Bidirectional sync with web portal (SagaLog)
 - SQLite-based local storage
 - Comprehensive test suite (23 tests)
 - Modern Python packaging (setup.py, pyproject.toml)

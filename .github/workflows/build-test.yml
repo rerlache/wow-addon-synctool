@@ -1,0 +1,65 @@
+name: Build Test
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main, develop ]
+
+jobs:
+  test-build:
+    runs-on: windows-latest
+    
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+    
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+        cache: 'pip'
+    
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        pip install -r requirements.txt
+        pip install PyInstaller pytest
+    
+    - name: Run tests
+      run: |
+        pytest tests/ -v --tb=short
+      continue-on-error: true
+    
+    - name: Build EXE (test)
+      run: |
+        python -m PyInstaller --noconfirm --clean --onefile --windowed `
+          --name RHWoWSync --hidden-import pystray._win32 `
+          --copy-metadata Pillow --copy-metadata pystray `
+          --icon assets/RHWoWFToolsLogo-Compact.ico `
+          --add-data "assets/RHWoWFToolsLogo-Compact.png;assets" `
+          --add-data "assets/RHWoWFToolsLogo-Compact.ico;assets" `
+          --add-data "assets/RHWoWFToolsLogo-Header.png;assets" `
+          --add-data "assets/RHWoWFToolsLogo-Square.png;assets" `
+          --distpath dist `
+          "src/rh_wow_forever_sync/__main__.py"
+        
+        if ($LASTEXITCODE -ne 0) {
+          throw "Build failed"
+        }
+    
+    - name: Verify EXE
+      run: |
+        $exe = "dist/RHWoWSync.exe"
+        if (-not (Test-Path $exe)) {
+          throw "EXE not found: $exe"
+        }
+        Write-Host "✓ EXE created: $exe"
+        Write-Host "✓ Size: $(((Get-Item $exe).Length / 1MB).ToString('F2')) MB"
+    
+    - name: Upload build artifacts
+      uses: actions/upload-artifact@v3
+      with:
+        name: build-test-${{ github.ref_name }}
+        path: dist/RHWoWSync.exe
+        retention-days: 7

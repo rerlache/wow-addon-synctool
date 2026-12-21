@@ -1,0 +1,110 @@
+name: Release Build
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+*'
+
+jobs:
+  release:
+    runs-on: windows-latest
+    
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+    
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+        cache: 'pip'
+    
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        pip install -r requirements.txt
+        pip install PyInstaller
+    
+    - name: Build EXE
+      run: |
+        python -m PyInstaller --noconfirm --clean --onefile --windowed `
+          --name RHWoWSync --hidden-import pystray._win32 `
+          --copy-metadata Pillow --copy-metadata pystray `
+          --icon assets/RHWoWFToolsLogo-Compact.ico `
+          --add-data "assets/RHWoWFToolsLogo-Compact.png;assets" `
+          --add-data "assets/RHWoWFToolsLogo-Compact.ico;assets" `
+          --add-data "assets/RHWoWFToolsLogo-Header.png;assets" `
+          --add-data "assets/RHWoWFToolsLogo-Square.png;assets" `
+          --distpath dist `
+          "src/rh_wow_forever_sync/__main__.py"
+        
+        if ($LASTEXITCODE -ne 0) {
+          throw "Build failed with exit code $LASTEXITCODE"
+        }
+    
+    - name: Create release ZIP
+      run: |
+        # Erstelle Release-Verzeichnis mit EXE und README
+        mkdir release_package
+        Copy-Item "dist/RHWoWSync.exe" "release_package/"
+        Copy-Item "RELEASE_README.md" "release_package/README.md"
+        
+        # Erstelle ZIP
+        $version = "${{ github.ref }}".Replace('refs/tags/', '')
+        $zipFile = "RHWoWSync-${version}-win64.zip"
+        Compress-Archive -Path "release_package/*" -DestinationPath $zipFile -Force
+        
+        # Speichere den ZIP-Namen für später
+        echo "ZIP_FILE=$zipFile" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+    
+    - name: Get version from tag
+      id: version
+      run: |
+        $version = "${{ github.ref }}".Replace('refs/tags/v', '').Replace('refs/tags/', '')
+        echo "version=$version" >> $env:GITHUB_OUTPUT
+    
+    - name: Extract changelog for this version
+      id: changelog
+      run: |
+        $version = "${{ steps.version.outputs.version }}"
+        $changelogFile = "CHANGELOG.md"
+        
+        # Lese CHANGELOG und extrahiere Einträge für diese Version
+        $content = Get-Content $changelogFile -Raw
+        
+        # Suche nach dem Versionsheader
+        $pattern = "## \[$version\](.+?)(?=## \[|$)"
+        if ($content -match $pattern) {
+          $versionNotes = $matches[1].Trim()
+          $versionNotes | Out-File -FilePath "version_notes.txt" -Encoding utf8
+          echo "changelog_found=true" >> $env:GITHUB_OUTPUT
+        } else {
+          "No changelog entry found for version $version" | Out-File -FilePath "version_notes.txt" -Encoding utf8
+          echo "changelog_found=false" >> $env:GITHUB_OUTPUT
+        }
+    
+    - name: Create GitHub Release
+      uses: softprops/action-gh-release@v1
+      with:
+        tag_name: v${{ steps.version.outputs.version }}
+        name: RH WoW Forever Sync v${{ steps.version.outputs.version }}
+        body_path: version_notes.txt
+        draft: false
+        prerelease: false
+        files: |
+          ${{ env.ZIP_FILE }}
+          dist/RHWoWSync.exe
+          CHANGELOG.md
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    
+    - name: Upload release artifacts
+      uses: actions/upload-artifact@v3
+      with:
+        name: release-artifacts
+        path: |
+          ${{ env.ZIP_FILE }}
+          dist/RHWoWSync.exe
+        retention-days: 30
