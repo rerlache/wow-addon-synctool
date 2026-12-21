@@ -42,15 +42,14 @@ def _get_assets_path() -> Path:
         _ASSETS_PATH = assets_path
         return assets_path
     
-    # Fallback for PyInstaller: assets are in the bundle folder
+    # Fallback for PyInstaller: assets are in the bundle's temporary directory
     if getattr(sys, 'frozen', False):
-        # When PyInstaller builds with --onedir, the exe is in a subfolder
-        # and _internal is a sibling to the exe
-        exe_dir = Path(sys.executable).parent  # This is the RHWoWSync folder
-        base_path = exe_dir / "_internal" / "assets"
-        if base_path.exists():
-            _ASSETS_PATH = base_path
-            return base_path
+        # PyInstaller extracts to a temporary directory stored in _MEIPASS
+        if hasattr(sys, '_MEIPASS'):
+            base_path = Path(sys._MEIPASS) / "assets"
+            if base_path.exists():
+                _ASSETS_PATH = base_path
+                return base_path
     
     # Last resort: assets might be in current directory
     cwd_assets = Path.cwd() / "assets"
@@ -58,7 +57,7 @@ def _get_assets_path() -> Path:
         _ASSETS_PATH = cwd_assets
         return cwd_assets
     
-    raise RuntimeError(f"Assets directory not found (sys.frozen={getattr(sys, 'frozen', False)}, exe={Path(sys.executable).parent if getattr(sys, 'frozen', False) else 'N/A'})")
+    raise RuntimeError(f"Assets directory not found (frozen={getattr(sys, 'frozen', False)}, _MEIPASS={getattr(sys, '_MEIPASS', 'N/A')})")
 
 def _get_icon_path() -> Path:
     return _get_assets_path() / "RHWoWFToolsLogo-Compact.png"

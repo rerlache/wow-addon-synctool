@@ -85,7 +85,7 @@ Write-Host ""
 
 Push-Location $PSScriptRoot
 try {
-    & $PythonPath -m PyInstaller --noconfirm --clean --windowed `
+    & $PythonPath -m PyInstaller --noconfirm --clean --onefile --windowed `
         --name RHWoWSync --hidden-import pystray._win32 `
         --copy-metadata Pillow --copy-metadata pystray `
         --icon assets/RHWoWFToolsLogo-Compact.ico `
@@ -100,8 +100,8 @@ try {
         throw 'EXE-Build fehlgeschlagen. Abhängigkeiten prüfen und eine laufende RHWoWSync.exe beenden.'
     }
 
-    # With --onedir, the exe is in a subfolder
-    $exe = Join-Path $OutputDirectory 'RHWoWSync' 'RHWoWSync.exe'
+    # With --onefile, the exe is directly in the dist folder
+    $exe = Join-Path $OutputDirectory 'RHWoWSync.exe'
     if (-not (Test-Path $exe)) {
         throw "EXE nicht gefunden: $exe"
     }
