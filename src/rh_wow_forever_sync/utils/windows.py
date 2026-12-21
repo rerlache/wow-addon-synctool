@@ -6,7 +6,7 @@ import os
 from ctypes import wintypes
 from pathlib import Path
 
-from sync import SyncError
+from ..core.synchronization.engine import SyncError
 
 
 class Blob(ctypes.Structure):

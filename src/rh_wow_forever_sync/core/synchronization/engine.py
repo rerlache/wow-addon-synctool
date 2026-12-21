@@ -16,7 +16,7 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
-from lua_data import LuaDataError, array, json_data, literal, read_saved
+from ...addons.sagalog.reader import LuaDataError, array, json_data, literal, read_saved
 
 GUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\Z")
 TYPES = {"text", "quest", "item", "item_name", "legacy", "boss", "rep", "prof", "level"}

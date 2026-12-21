@@ -3,6 +3,7 @@
 import argparse
 import base64
 import importlib.metadata
+import importlib.resources
 import json
 import logging
 import logging.handlers
@@ -19,45 +20,112 @@ from tkinter import filedialog, messagebox, ttk
 import pystray
 from PIL import Image, ImageDraw
 
-from lua_data import read_saved
-from sync import GUID, Api, Engine, Store, SyncError, atomic_write
-from windows import Instance, protect
+from ..addons.sagalog.reader import read_saved
+from ..core.synchronization.engine import GUID, Api, Engine, Store, SyncError, atomic_write
+from ..utils.windows import Instance, protect
 
 VERSION = "0.1.0"
 LOGGER = logging.getLogger("RHWoWSync")
-# Compact logo for tray and app icons
-ICON_PATH = Path(__file__).resolve().parent / "RHWoWFToolsLogo-Compact.png"
-WINDOW_ICON_PATH = Path(__file__).resolve().parent / "RHWoWFToolsLogo-Compact.ico"
-# Header logo for in-app display (wider format)
-HEADER_LOGO_PATH = Path(__file__).resolve().parent / "RHWoWFToolsLogo-Header.png"
+
+# Asset paths will be resolved at runtime when needed
+_ASSETS_PATH = None
+
+def _get_assets_path() -> Path:
+    """Get assets path, handling both dev and PyInstaller-packaged scenarios."""
+    global _ASSETS_PATH
+    if _ASSETS_PATH is not None:
+        return _ASSETS_PATH
+    
+    # First try to find assets in the development repo structure
+    assets_path = Path(__file__).resolve().parent.parent.parent.parent / "assets"
+    if assets_path.exists():
+        _ASSETS_PATH = assets_path
+        return assets_path
+    
+    # Fallback for PyInstaller: assets are in the bundle folder
+    if getattr(sys, 'frozen', False):
+        # When PyInstaller builds with --onedir, the exe is in a subfolder
+        # and _internal is a sibling to the exe
+        exe_dir = Path(sys.executable).parent  # This is the RHWoWSync folder
+        base_path = exe_dir / "_internal" / "assets"
+        if base_path.exists():
+            _ASSETS_PATH = base_path
+            return base_path
+    
+    # Last resort: assets might be in current directory
+    cwd_assets = Path.cwd() / "assets"
+    if cwd_assets.exists():
+        _ASSETS_PATH = cwd_assets
+        return cwd_assets
+    
+    raise RuntimeError(f"Assets directory not found (sys.frozen={getattr(sys, 'frozen', False)}, exe={Path(sys.executable).parent if getattr(sys, 'frozen', False) else 'N/A'})")
+
+def _get_icon_path() -> Path:
+    return _get_assets_path() / "RHWoWFToolsLogo-Compact.png"
+
+def _get_window_icon_path() -> Path:
+    return _get_assets_path() / "RHWoWFToolsLogo-Compact.ico"
+
+def _get_header_logo_path() -> Path:
+    return _get_assets_path() / "RHWoWFToolsLogo-Header.png"
 
 
-def validate_paths(saved: Path, toc: Path) -> Path:
-    saved, toc = saved.resolve(strict=True), toc.resolve(strict=True)
-    # Validate SavedVariables path structure: WTF\Account\<ACCOUNT>\SavedVariables\<AddonName>.lua
-    if (len(saved.parents) < 5 or saved.parent.name != "SavedVariables"
-            or saved.parents[2].name != "Account" or saved.parents[3].name != "WTF"):
-        raise SyncError("Choose WTF\\Account\\<ACCOUNT>\\SavedVariables\\<AddonName>.lua")
+def validate_addon_folder(forever_folder: Path) -> tuple[Path, Path, Path]:
+    """Find .toc, .lua SavedVariables, and inbox from a _forever_ addon structure."""
+    forever_folder = forever_folder.resolve(strict=True)
     
-    addon_name = saved.stem  # Remove .lua extension
-    client = saved.parents[4]
-    toc_expected = client / "Interface" / "AddOns" / addon_name / f"{addon_name}.toc"
+    if not forever_folder.is_dir() or forever_folder.name != "_forever_":
+        raise SyncError("Select the '_forever_' folder")
     
-    if toc != toc_expected:
-        raise SyncError(f"Addon and SavedVariables must belong to the same WoW installation ({addon_name})")
+    # Find .toc file in _forever_\Interface\addons\<AddonName>\
+    addons_path = forever_folder / "Interface" / "addons"
+    if not addons_path.exists():
+        raise SyncError("Interface\\addons folder not found in _forever_")
     
+    toc_files = list(addons_path.glob("*/*.toc"))
+    if not toc_files:
+        raise SyncError(f"No .toc file found in {addons_path}")
+    if len(toc_files) > 1:
+        raise SyncError(f"Multiple addons found; ensure only one addon folder exists in {addons_path}")
+    
+    toc = toc_files[0]
+    addon_name = toc.stem
+    addon_folder = toc.parent
+    
+    # Validate .toc contains sync files
     lines = toc.read_text(encoding="utf-8-sig").splitlines()
     if "Core\\SyncInbox.lua" not in lines or "Core\\Sync.lua" not in lines:
         raise SyncError("Install the sync-enabled addon version, fully restart WoW, then /reload")
     
-    inbox = toc.parent / "Core" / "SyncInbox.lua"
-    if inbox.resolve(strict=True).parent != (toc.parent / "Core").resolve():
-        raise SyncError("Inbox must be inside the selected addon's Core directory")
-    return inbox
+    # Find SavedVariables in _forever_\WTF\Account\<ACCOUNT>\SavedVariables\<AddonName>.lua
+    wtf_path = forever_folder / "WTF" / "Account"
+    if not wtf_path.exists():
+        raise SyncError("WTF\\Account folder not found in _forever_")
+    
+    saved = None
+    for account_path in wtf_path.glob("*"):
+        if account_path.is_dir():
+            saved_vars_path = account_path / "SavedVariables"
+            if saved_vars_path.exists():
+                lua_file = saved_vars_path / f"{addon_name}.lua"
+                if lua_file.exists():
+                    if saved and saved != lua_file:
+                        raise SyncError("Multiple WoW accounts found; ensure only one Account folder exists")
+                    saved = lua_file
+    
+    if not saved:
+        raise SyncError(f"SavedVariables '{addon_name}.lua' not found in _forever_\\WTF\\Account\\*\\SavedVariables")
+    
+    # Validate inbox exists
+    inbox = addon_folder / "Core" / "SyncInbox.lua"
+    if not inbox.exists():
+        raise SyncError("Inbox not found in Core directory")
+    
+    return saved, toc, inbox
 
 
 def icon_image(color: str) -> Image.Image:
-    with Image.open(ICON_PATH) as source:
+    with Image.open(_get_icon_path()) as source:
         image = source.convert("RGBA").resize((64, 64), Image.Resampling.LANCZOS)
     # Apply a subtle status indicator overlay
     draw = ImageDraw.Draw(image)
@@ -72,7 +140,7 @@ class Application:
         self.stop, self.wake, self.paused = threading.Event(), threading.Event(), threading.Event()
         self.worker: threading.Thread | None = None
         self.window: tk.Toplevel | None = None
-        root.iconbitmap(default=str(WINDOW_ICON_PATH))
+        root.iconbitmap(default=str(_get_window_icon_path()))
         self.status = tk.StringVar(value="Nicht eingerichtet.")
         self.config_path = directory / "config.json"
         self.config = json.loads(self.config_path.read_text(encoding="utf-8")) if self.config_path.exists() else None
@@ -97,32 +165,55 @@ class Application:
             self.window.lift()
             return
         window = self.window = tk.Toplevel(self.root)
-        window.iconbitmap(str(WINDOW_ICON_PATH))
+        window.iconbitmap(str(_get_window_icon_path()))
         window.title("RH - WoW Forever Tools Sync " + VERSION)
-        window.geometry("760x620")
+        window.geometry("760x700")
         window.protocol("WM_DELETE_WINDOW", window.withdraw)
         
-        # Add header with logo
-        header = ttk.Frame(window)
-        header.pack(fill="x", padx=16, pady=(16, 12))
+        # Website-inspired color scheme
+        BG_PRIMARY = "#111312"      # Dark background
+        BG_SECONDARY = "#1a1c17"    # Slightly lighter for frames
+        TEXT_PRIMARY = "#e8e4d8"    # Light beige text
+        TEXT_SECONDARY = "#b7b7aa"  # Muted text
+        ACCENT_GOLD = "#d7ba78"     # Website gold
+        BORDER_COLOR = "#393a30"    # Border/divider color
+        
+        # Apply dark theme to window
+        window.configure(bg=BG_PRIMARY)
+        
+        # Add header with logo on dark background
+        header = tk.Frame(window, bg=BG_PRIMARY, height=80)
+        header.pack(fill="x", padx=0, pady=0)
+        header.pack_propagate(False)
         
         try:
             from PIL import ImageTk
-            logo_img = Image.open(HEADER_LOGO_PATH)
-            # Scale the logo to fit nicely (about 50 pixels high)
-            logo_img.thumbnail((400, 50), Image.Resampling.LANCZOS)
+            logo_img = Image.open(_get_header_logo_path())
+            # Scale the logo to fit nicely (about 60 pixels high)
+            logo_img.thumbnail((450, 60), Image.Resampling.LANCZOS)
             logo_photo = ImageTk.PhotoImage(logo_img)
-            logo_label = ttk.Label(header, image=logo_photo)
+            logo_label = tk.Label(header, image=logo_photo, bg=BG_PRIMARY)
             logo_label.image = logo_photo  # Keep a reference
-            logo_label.pack(anchor="w")
+            logo_label.pack(anchor="w", padx=16, pady=12)
         except Exception:
             # Fallback if logo can't be loaded
-            ttk.Label(header, text="RH - WoW Forever Tools Sync", font=("Arial", 14, "bold")).pack(anchor="w")
+            fallback_label = tk.Label(header, text="RH - WoW Forever Tools Sync", 
+                                     font=("Arial", 14, "bold"), fg=ACCENT_GOLD, bg=BG_PRIMARY)
+            fallback_label.pack(anchor="w", padx=16, pady=12)
+        
+        # Separator line
+        separator = tk.Frame(window, bg=BORDER_COLOR, height=1)
+        separator.pack(fill="x")
         
         # Main content area
-        panel = ttk.Frame(window, padding=16)
-        panel.pack(fill="both", expand=True)
-        ttk.Label(panel, textvariable=self.status, wraplength=700).pack(anchor="w", pady=(0, 12))
+        panel = tk.Frame(window, bg=BG_PRIMARY)
+        panel.pack(fill="both", expand=True, padx=16, pady=16)
+        
+        # Status label
+        status_label = tk.Label(panel, textvariable=self.status, wraplength=700, 
+                               fg=TEXT_PRIMARY, bg=BG_PRIMARY, font=("Arial", 10))
+        status_label.pack(anchor="w", pady=(0, 12))
+        
         if self.config:
             addon_name = Path(self.config['saved']).stem
             command = f"/rhaddonSync {self.config['connection']}"
@@ -137,52 +228,87 @@ class Application:
                 "Revoke device access on the website if needed.\n\n"
                 f"Local config, queue and logs: {self.directory}"
             )
-            box = tk.Text(panel, height=20, wrap="word")
+            box = tk.Text(panel, height=16, wrap="word", bg=BG_SECONDARY, fg=TEXT_SECONDARY,
+                         font=("Arial", 9), relief="flat", borderwidth=1, insertbackground=ACCENT_GOLD)
             box.insert("1.0", text)
             box.configure(state="disabled")
-            box.pack(fill="both", expand=True)
-            ttk.Button(panel, text="Sync Now", command=self.wake.set).pack(anchor="w", pady=8)
+            box.pack(fill="both", expand=True, pady=(0, 12))
+            
+            # Sync button with website styling
+            sync_btn = tk.Button(panel, text="Sync Now", command=self.wake.set,
+                               bg=ACCENT_GOLD, fg="#171710", font=("Arial", 10, "bold"),
+                               relief="flat", padx=12, pady=8, cursor="hand2",
+                               activebackground="#e9cf92", activeforeground="#171710")
+            sync_btn.pack(anchor="w")
             return
+        
+        # Setup mode - simplified form
         fields: dict[str, tk.StringVar] = {}
-        defaults = {"api": "https://robin.fam-handle.at/WoWAddons/api/v1"}
-        labels = (("api", "HTTPS API Base URL"),
-                  ("code", "6-digit pairing code"), ("saved", "SavedVariables: <AddonName>.lua"),
-                  ("toc", "Installed addon: <AddonName>.toc"))
-        for key, label in labels:
-            ttk.Label(panel, text=label).pack(anchor="w")
-            row = ttk.Frame(panel)
+        labels_config = (("code", "6-digit pairing code"), 
+                        ("folder", "Select '_forever_' folder"))
+        
+        for key, label in labels_config:
+            # Label
+            label_widget = tk.Label(panel, text=label, fg=ACCENT_GOLD, bg=BG_PRIMARY,
+                                   font=("Arial", 9, "bold"))
+            label_widget.pack(anchor="w", pady=(12, 4))
+            
+            # Input row
+            row = tk.Frame(panel, bg=BG_PRIMARY)
             row.pack(fill="x", pady=(0, 8))
-            fields[key] = tk.StringVar(value=defaults.get(key, ""))
-            ttk.Entry(row, textvariable=fields[key], show="*" if key == "code" else "").pack(
-                side="left", fill="x", expand=True)
-            if key in ("saved", "toc"):
-                ttk.Button(row, text="Browse", command=lambda name=key: fields[name].set(
-                    filedialog.askopenfilename(parent=window, filetypes=[("All", "*.lua" if name == "saved" else "*.toc")])
-                )).pack(side="right")
+            
+            fields[key] = tk.StringVar(value="")
+            entry = tk.Entry(row, textvariable=fields[key], show="*" if key == "code" else "",
+                           bg=BG_SECONDARY, fg=TEXT_PRIMARY, font=("Arial", 10),
+                           relief="flat", borderwidth=1, insertbackground=ACCENT_GOLD)
+            entry.pack(side="left", fill="x", expand=True, padx=(0, 8))
+            
+            if key == "folder":
+                browse_btn = tk.Button(row, text="Browse", 
+                                      bg=BORDER_COLOR, fg=TEXT_SECONDARY, font=("Arial", 9),
+                                      relief="flat", padx=8, pady=4, cursor="hand2",
+                                      activebackground=ACCENT_GOLD, activeforeground="#171710",
+                                      command=lambda: fields["folder"].set(
+                                          filedialog.askdirectory(parent=window, title="Select '_forever_' folder")
+                                      ))
+                browse_btn.pack(side="right")
+        
+        # Consent checkbox
         consent = tk.BooleanVar(value=False)
-        ttk.Checkbutton(panel, variable=consent, text=(
-            "Sync all known characters of this WoW account and their data."
-        )).pack(anchor="w", pady=8)
+        consent_check = tk.Checkbutton(panel, variable=consent, 
+                                       text="Sync all known characters of this WoW account and their data.",
+                                       fg=TEXT_PRIMARY, bg=BG_PRIMARY, 
+                                       selectcolor=BG_SECONDARY, activebackground=BG_PRIMARY,
+                                       activeforeground=ACCENT_GOLD, font=("Arial", 10))
+        consent_check.pack(anchor="w", pady=12)
 
         def pair() -> None:
             try:
                 if not consent.get():
                     raise SyncError("Explicit consent for the selected account is required")
                 values = {key: value.get().strip() for key, value in fields.items()}
-                saved, toc = Path(values["saved"]), Path(values["toc"])
-                inbox = validate_paths(saved, toc)
+                
+                if not values["folder"]:
+                    raise SyncError("Select an addon folder")
+                
+                # Find .toc, .lua, and inbox from the folder
+                saved, toc, inbox = validate_addon_folder(Path(values["folder"]))
+                
                 db = read_saved(saved)
                 account_id = db.get("syncAccountId")
                 if not isinstance(account_id, str) or not GUID.fullmatch(account_id):
                     raise SyncError("Update addon, fully restart WoW and /reload first")
                 if not values["code"].isascii() or not values["code"].isdigit() or len(values["code"]) != 6:
                     raise SyncError("A six-digit pairing code is required")
-                api = Api(values["api"])
+                
+                # Use hardcoded API base URL
+                api_base = "https://robin.fam-handle.at/WoWAddons/api/v1"
+                api = Api(api_base)
                 response = api.call("POST", "", {"code": values["code"], "deviceName": "RH - WoW Sync"}, pairing=True)
                 token = response["token"]
                 connection = response["connectionId"]
-                Api(values["api"], connection, token)
-                config = dict(api=values["api"], connection=connection, account=account_id,
+                Api(api_base, connection, token)
+                config = dict(api=api_base, connection=connection, account=account_id,
                               saved=str(saved.resolve()), toc=str(toc.resolve()), inbox=str(inbox),
                               device=response["device"]["id"],
                               token=base64.b64encode(protect(token.encode("ascii"))).decode("ascii"))
@@ -195,7 +321,11 @@ class Application:
                 LOGGER.error("Pairing failed: %s", error)
                 messagebox.showerror("RH - WoW Forever Tools Sync", str(error), parent=window)
 
-        ttk.Button(panel, text="Pair and Start", command=pair).pack(anchor="w", pady=8)
+        pair_btn = tk.Button(panel, text="Pair and Start", command=pair,
+                            bg=ACCENT_GOLD, fg="#171710", font=("Arial", 10, "bold"),
+                            relief="flat", padx=12, pady=8, cursor="hand2",
+                            activebackground="#e9cf92", activeforeground="#171710")
+        pair_btn.pack(anchor="w", pady=(12, 0))
 
     def start(self) -> None:
         if self.worker and self.worker.is_alive():
@@ -210,7 +340,9 @@ class Application:
             if config is None:
                 raise SyncError("Missing companion configuration")
             saved, toc = Path(config["saved"]), Path(config["toc"])
-            inbox = validate_paths(saved, toc)
+            # Validate by checking addon folder (via toc parent which is the addon folder)
+            addon_folder = toc.parent
+            _, _, inbox = validate_addon_folder(addon_folder)
             if str(inbox) != config["inbox"]:
                 raise SyncError("Configured inbox path changed")
             token = protect(base64.b64decode(config["token"], validate=True), decrypt=True).decode("ascii")
@@ -287,7 +419,7 @@ def main() -> None:
         if protect(protect(probe), decrypt=True) != probe:
             raise SyncError("DPAPI roundtrip failed")
         icon_image("#d7ba78")
-        with Image.open(WINDOW_ICON_PATH) as icon:
+        with Image.open(_get_window_icon_path()) as icon:
             icon.verify()
         print(json.dumps({"version": VERSION, "Pillow": importlib.metadata.version("Pillow"),
                           "pystray": importlib.metadata.version("pystray"), "dpapi": "ok"}))
