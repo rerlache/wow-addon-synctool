@@ -662,6 +662,14 @@ class Application:
             except Exception as e:
                 LOGGER.error(f"Validation failed: {e}", exc_info=True)
                 raise
+
+            for slug in selected_addons:
+                configured_saved = addon_configs.get(slug, {}).get("saved")
+                if not configured_saved or Path(configured_saved).resolve() != addon_files[slug][0].resolve():
+                    raise SyncError("SavedVariables differ from the account selected during pairing")
+            account_directories = {files[0].resolve().parent for files in addon_files.values()}
+            if len(account_directories) != 1:
+                raise SyncError("Selected addons belong to different WoW accounts; synchronization stopped")
             
             # Check inbox for SagaLog only if it's selected
             if "sagalog" in selected_addons:
@@ -729,7 +737,9 @@ class Application:
                     if orchestrator and current_time >= next_sync:
                         self.wake.clear()
                         try:
-                            result = orchestrator.sync(config["connection"], forever_folder)
+                            account_id = config.get("account")
+                            language = config.get("language", "en")
+                            result = orchestrator.sync(config["connection"], forever_folder, account_id, language)
                             uploaded = result.get("uploaded", 0)
                             failed = result.get("failed", 0)
                             errors = result.get("errors", [])

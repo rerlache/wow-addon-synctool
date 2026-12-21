@@ -74,6 +74,8 @@ class XPGoldTrackerAdapter(AddonAdapter):
 
         if not xp_lua_files:
             raise FileNotFoundError(f"{expected_filename}.lua not found in WTF/Account/*/SavedVariables")
+        if len(xp_lua_files) != 1:
+            raise LuaDataError("Multiple XPGoldTracker accounts found; refusing ambiguous synchronization")
         
         return {
             "xp_lua_files": xp_lua_files,
@@ -92,13 +94,14 @@ class XPGoldTrackerAdapter(AddonAdapter):
         """
         return read_xp_saved(lua_file)
 
-    def extract_characters(self, forever_folder: Path, addon_name: str = None) -> list:
+    def extract_characters(self, forever_folder: Path, addon_name: str = None, language: str = "en") -> list:
         """
         Extract all characters with XPGoldTracker data from the _forever_ folder.
         
         Args:
             forever_folder: Path to the _forever_ folder
             addon_name: Name of the addon from catalog (e.g., 'XPGoldTracker')
+            language: Language/locale from config (e.g., 'en', 'de')
         
         Returns:
             list: Snapshots of characters ready for upload (without GUID = skipped)
@@ -122,7 +125,9 @@ class XPGoldTrackerAdapter(AddonAdapter):
                 if (character.get("guid") != guid or identity.get("identityConflict")
                         or identity.get("guid") != guid):
                     raise LuaDataError("Conflicting XPGoldTracker character GUID")
-                snapshot = extract_xp_snapshot(character)
+                
+                # Phase 2: Pass language for locale mapping and schemaVersion: 10 validation
+                snapshot = extract_xp_snapshot(character, language=language)
                 if not snapshot:
                     LOGGER.warning("XPGoldTracker character %s has no snapshot; skipping", guid)
                     continue

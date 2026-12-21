@@ -30,11 +30,13 @@ class XPGoldTrackerOutbox:
     def _ensure_schema(self) -> None:
         """Create outbox tables if they don't exist."""
         with sqlite3.connect(self.db_path) as conn:
+            conn.execute("BEGIN IMMEDIATE")
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS xp_outbox (
                     id TEXT PRIMARY KEY,
                     character_guid TEXT NOT NULL,
                     character_name TEXT NOT NULL,
+                    character_uuid TEXT,
                     snapshot_json TEXT NOT NULL,
                     request_id TEXT NOT NULL UNIQUE,
                     created_at TEXT NOT NULL,
@@ -44,6 +46,9 @@ class XPGoldTrackerOutbox:
                     status TEXT DEFAULT 'pending'
                 )
             """)
+            columns = {row[1] for row in conn.execute("PRAGMA table_info(xp_outbox)")}
+            if "character_uuid" not in columns:
+                conn.execute("ALTER TABLE xp_outbox ADD COLUMN character_uuid TEXT")
             conn.execute("""
                 CREATE INDEX IF NOT EXISTS idx_outbox_status 
                 ON xp_outbox(status)
@@ -52,19 +57,24 @@ class XPGoldTrackerOutbox:
                 CREATE INDEX IF NOT EXISTS idx_outbox_character 
                 ON xp_outbox(character_guid)
             """)
+            conn.execute("""
+                CREATE INDEX IF NOT EXISTS idx_outbox_uuid 
+                ON xp_outbox(character_uuid)
+            """)
             conn.commit()
 
-    def add_snapshot(self, character_guid: str, character_name: str, snapshot: dict) -> str:
+    def add_snapshot(self, character_guid: str, character_name: str, snapshot: dict, character_uuid: str = None) -> str:
         """
         Add a snapshot to the outbox.
         
         Args:
-            character_guid: Character GUID
+            character_guid: Character GUID (for idempotency only)
             character_name: Character name
             snapshot: Snapshot data to upload
+            character_uuid: Backend-assigned character UUID (for submission to API)
         
         Returns:
-            str: Outbox record ID
+            str: Outbox record ID, or None if already queued
         """
         record_id = str(uuid.uuid4())
         request_id = self._generate_request_id(character_guid, snapshot)
@@ -73,23 +83,24 @@ class XPGoldTrackerOutbox:
             try:
                 conn.execute("""
                     INSERT INTO xp_outbox 
-                    (id, character_guid, character_name, snapshot_json, request_id, created_at, status)
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    (id, character_guid, character_name, character_uuid, snapshot_json, request_id, created_at, status)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """, (
                     record_id,
                     character_guid,
                     character_name,
+                    character_uuid,
                     json.dumps(snapshot, default=str),
                     request_id,
                     datetime.utcnow().isoformat(),
                     "pending"
                 ))
                 conn.commit()
-                logger.info(f"Added snapshot to outbox: {character_name} ({character_guid})")
+                LOGGER.info(f"[XP] Queued snapshot: {character_name} (GUID={character_guid}, UUID={character_uuid}), record_id={record_id}, request_id={request_id}")
                 return record_id
             except sqlite3.IntegrityError:
                 # Duplicate request_id = already in outbox
-                logger.debug(f"Snapshot already in outbox: {character_name} ({character_guid})")
+                LOGGER.debug(f"[XP] Snapshot already queued: {character_name} (GUID={character_guid}, request_id={request_id})")
                 return None
 
     def get_pending_snapshots(self, limit: int = 50) -> List[Dict[str, Any]]:
@@ -215,20 +226,22 @@ class XPGoldTrackerSyncEngine:
         self.api_client = api_client
         self.outbox = outbox
 
-    def sync(self, connection_id: str, characters: List[Dict[str, Any]]) -> Dict[str, Any]:
+    def sync(self, connection_id: str, characters: List[Dict[str, Any]], account_id: str = None, language: str = "en") -> Dict[str, Any]:
         """
         Synchronize XPGoldTracker data for multiple characters.
         
         Flow:
-        1. Report characters to backend
-        2. Get last confirmed snapshot per character
-        3. Queue new snapshots for upload
-        4. Upload in batch (max 50)
-        5. Confirm uploads
+        1. Filter characters by account_id (if provided)
+        2. Report characters to backend (get backend UUIDs)
+        3. Queue snapshots with UUID mapping
+        4. Upload pending snapshots
+        5. Mark confirmed uploads
         
         Args:
             connection_id: Connection ID for this device
             characters: List of character snapshots with 'character' and 'totals' fields
+            account_id: Account ID to filter characters (optional)
+            language: Locale for snapshot data (e.g., 'en', 'de')
         
         Returns:
             dict: Sync result with status, uploaded count, errors
@@ -236,106 +249,296 @@ class XPGoldTrackerSyncEngine:
         result = {
             "addon": "xpgoldtracker",
             "connection_id": connection_id,
+            "account_id": account_id,
+            "language": language,
             "uploaded": 0,
             "failed": 0,
             "errors": [],
-            "not_synced": [],  # Characters without GUID
+            "not_synced": [],
+            "uuid_mapping": {},  # GUID -> UUID mapping from backend
         }
 
+        LOGGER.info(f"[XP] Starting XPGoldTracker sync: connection_id={connection_id}, account_id={account_id}, language={language}")
+        
         if not characters:
-            LOGGER.info("No XPGoldTracker characters to sync")
+            LOGGER.info("[XP] No XPGoldTracker characters to sync")
             return result
 
-        # Filter out characters without GUID
+        # Phase 1a: Filter out characters without GUID
         valid_chars = []
         for char in characters:
             char_meta = char.get("character", {})
             if not char_meta.get("guid"):
-                result["not_synced"].append(char_meta.get("name", "Unknown"))
+                char_name = char_meta.get("name", "Unknown")
+                result["not_synced"].append(char_name)
+                LOGGER.debug(f"[XP] Skipping character (no GUID): {char_name}")
                 continue
             valid_chars.append(char)
 
         if not valid_chars:
-            LOGGER.warning(f"XPGoldTracker: {len(result['not_synced'])} characters not synced (no GUID)")
+            msg = f"No valid characters (filtered {len(result['not_synced'])} without GUID)"
+            LOGGER.warning(f"[XP] {msg}")
+            result["errors"].append(msg)
             return result
 
-        # Step 1: Report characters to backend
+        LOGGER.info(f"[XP] Valid characters to sync: {len(valid_chars)}")
+
+        # Phase 1b: Filter by account_id if provided
+        if account_id:
+            filtered_chars = []
+            for char in valid_chars:
+                char_account_id = char.get("character", {}).get("account_id")
+                char_guid = char.get("character", {}).get("guid")
+                char_name = char.get("character", {}).get("name", "Unknown")
+                
+                if char_account_id != account_id:
+                    LOGGER.debug(f"[XP] Skipping character (account mismatch): {char_name} (expected={account_id}, got={char_account_id})")
+                    result["not_synced"].append(f"{char_name} (account mismatch)")
+                    continue
+                
+                filtered_chars.append(char)
+            
+            valid_chars = filtered_chars
+            if not valid_chars:
+                msg = f"No characters for account {account_id}"
+                LOGGER.warning(f"[XP] {msg}")
+                result["errors"].append(msg)
+                return result
+            
+            LOGGER.info(f"[XP] After account filter: {len(valid_chars)} characters")
+
+        # Phase 1c: Register characters with backend and get UUIDs
         try:
-            char_list = [
-                {
-                    "guid": c["character"]["guid"],
-                    "name": c["character"]["name"],
-                    "class": c["character"]["class"],
-                    "level": c["character"]["level"],
-                    "faction": c["character"]["faction"],
-                    "race": c["character"]["race"],
+            char_list = []
+            for c in valid_chars:
+                char_meta = c.get("character", {})
+                char_dict = {
+                    "guid": char_meta.get("guid"),
+                    "name": char_meta.get("name"),
+                    "class": char_meta.get("class"),
+                    "level": char_meta.get("level"),
+                    "faction": char_meta.get("faction"),
+                    "race": char_meta.get("race"),
+                    "consented": True,  # Phase 1: Explicit consent
                 }
-                for c in valid_chars
-            ]
-            # Make HTTP POST request to report characters
+                char_list.append(char_dict)
+                LOGGER.debug(f"[XP] Registering character: {char_meta.get('name')} (GUID={char_meta.get('guid')})")
+            
+            # POST /xpgoldtracker/{connId}/v1/characters
             base_url = self.api_client.base.rstrip('/')
             url = f"{base_url}/xpgoldtracker/{connection_id}/v1/characters"
             headers = {"Authorization": f"Bearer {self.api_client.token}"}
+            
+            LOGGER.info(f"[XP] POST {url}, sending {len(char_list)} characters")
             response = requests.post(url, json={"characters": char_list}, headers=headers, timeout=20)
             response.raise_for_status()
-            LOGGER.info(f"Reported {len(char_list)} characters to backend")
-        except Exception as e:
-            result["errors"].append(f"Failed to report characters: {str(e)}")
-            LOGGER.error(f"Failed to report characters: {e}")
+            
+            resp_data = response.json()
+            LOGGER.info(f"[XP] Character registration response: {resp_data}")
+            
+            # Phase 1d: Extract UUID mapping from response
+            if "characters" in resp_data:
+                for backend_char in resp_data["characters"]:
+                    guid = backend_char.get("guid")
+                    uuid = backend_char.get("characterId")
+                    if guid and uuid:
+                        result["uuid_mapping"][guid] = uuid
+                        LOGGER.info(f"[XP] UUID mapping: {guid} -> {uuid}")
+            else:
+                LOGGER.warning(f"[XP] Unexpected response format: {resp_data}")
+            
+            if not result["uuid_mapping"]:
+                msg = "Backend returned no character UUIDs"
+                LOGGER.error(f"[XP] {msg}")
+                result["errors"].append(msg)
+                return result
+            
+            LOGGER.info(f"[XP] Registered {len(char_list)} characters, got {len(result['uuid_mapping'])} UUIDs from backend")
+
+        except requests.exceptions.HTTPError as e:
+            status_code = e.response.status_code
+            resp_text = e.response.text[:500]  # Limit error text
+            
+            if status_code == 409:
+                msg = f"Character registration conflict (409): {resp_text}"
+                LOGGER.error(f"[XP] {msg}")
+            elif status_code == 422:
+                msg = f"Character validation failed (422): {resp_text}"
+                LOGGER.error(f"[XP] {msg}")
+            elif status_code == 403:
+                msg = f"Character registration forbidden (403): {resp_text}"
+                LOGGER.error(f"[XP] {msg}")
+            else:
+                msg = f"Character registration failed ({status_code}): {resp_text}"
+                LOGGER.error(f"[XP] {msg}")
+            
+            result["errors"].append(msg)
             return result
 
-        # Step 2: Queue snapshots for upload
+        except Exception as e:
+            msg = f"Failed to register characters: {str(e)}"
+            result["errors"].append(msg)
+            LOGGER.error(f"[XP] {msg}")
+            return result
+
+        # Phase 1e: Queue snapshots with UUID for upload
         for char in valid_chars:
             char_guid = char["character"]["guid"]
             char_name = char["character"]["name"]
-            self.outbox.add_snapshot(char_guid, char_name, char)
+            char_uuid = result["uuid_mapping"].get(char_guid)
+            
+            if not char_uuid:
+                LOGGER.warning(f"[XP] No UUID for character: {char_name} ({char_guid})")
+                result["not_synced"].append(f"{char_name} (no UUID)")
+                continue
+            
+            self.outbox.add_snapshot(char_guid, char_name, char, char_uuid)
 
-        # Step 3: Get pending snapshots and upload
+        # Phase 1f: Get pending snapshots and upload
         pending = self.outbox.get_pending_snapshots(limit=50)
         if not pending:
-            LOGGER.info("No pending snapshots to upload")
+            LOGGER.info("[XP] No pending snapshots to upload")
             return result
 
-        # Step 4: Batch upload
+        if any(not record.get("character_uuid") for record in pending):
+            msg = "Pending XPGoldTracker snapshots lack a confirmed character UUID; reconciliation is required"
+            LOGGER.error("[XP] %s", msg)
+            result["errors"].append(msg)
+            return result
+
+        LOGGER.info(f"[XP] Found {len(pending)} pending snapshots to upload")
+
+        # Phase 1g: Batch upload (Phase 2: Set characterId from UUID)
         snapshots_to_upload = []
         for record in pending:
             snapshot = json.loads(record["snapshot_json"])
+            char_uuid = record.get("character_uuid")
+            char_guid = record["character_guid"]
+            char_name = record["character_name"]
+            
+            # Phase 1: Use backend UUID (not GUID) for submission
+            if not char_uuid:
+                LOGGER.warning(f"[XP] Snapshot record missing UUID: {char_name} (ID={record['id']})")
+                continue
+            
+            # Phase 2: Set characterId in snapshot from UUID
+            snapshot["characterId"] = char_uuid
+            
+            # Phase 2: Validate snapshot schema per contract
+            schema_version = snapshot.get("schemaVersion")
+            captured_at = snapshot.get("capturedAt")
+            locale = snapshot.get("locale")
+            
+            if schema_version != 10:
+                LOGGER.error(f"[XP] Snapshot {char_name}: Invalid schemaVersion={schema_version} (must be 10)")
+                result["failed"] += 1
+                result["errors"].append(f"Snapshot {char_name}: Invalid schema version")
+                continue
+            
+            if not isinstance(captured_at, int) or captured_at <= 0:
+                LOGGER.error(f"[XP] Snapshot {char_name}: Invalid capturedAt={captured_at}")
+                result["failed"] += 1
+                result["errors"].append(f"Snapshot {char_name}: Invalid capture time")
+                continue
+            
+            if not locale or locale not in {"deDE", "enUS", "enGB", "esES", "frFR", "itIT", "ptBR", "ptPT", "ruRU", "koKR", "zhCN", "zhTW", "jaJP"}:
+                LOGGER.error(f"[XP] Snapshot {char_name}: Invalid locale={locale}")
+                result["failed"] += 1
+                result["errors"].append(f"Snapshot {char_name}: Invalid locale")
+                continue
+            
+            # Phase 2: Validate required stats objects
+            if "totals" not in snapshot or not isinstance(snapshot["totals"], dict):
+                LOGGER.error(f"[XP] Snapshot {char_name}: Missing totals")
+                result["failed"] += 1
+                result["errors"].append(f"Snapshot {char_name}: Missing totals")
+                continue
+            
+            if "session" not in snapshot or not isinstance(snapshot["session"], dict):
+                LOGGER.error(f"[XP] Snapshot {char_name}: Missing session")
+                result["failed"] += 1
+                result["errors"].append(f"Snapshot {char_name}: Missing session")
+                continue
+            
+            # Phase 2: Log snapshot details
+            LOGGER.info(f"[XP] Snapshot: {char_name} (UUID={char_uuid}, GUID={char_guid}, schema=10, locale={locale}, capturedAt={captured_at})")
+            
             snapshots_to_upload.append({
                 "request_id": record["request_id"],
-                "character_guid": record["character_guid"],
+                "characterId": char_uuid,  # Phase 2: Use characterId key per contract
                 "snapshot": snapshot,
             })
 
+        if not snapshots_to_upload:
+            msg = "No snapshots to upload (all missing UUIDs)"
+            LOGGER.warning(f"[XP] {msg}")
+            result["errors"].append(msg)
+            return result
+
         try:
-            # Make HTTP POST request to upload snapshots
+            # POST /xpgoldtracker/{connId}/v1/snapshots
             base_url = self.api_client.base.rstrip('/')
             url = f"{base_url}/xpgoldtracker/{connection_id}/v1/snapshots"
             headers = {"Authorization": f"Bearer {self.api_client.token}"}
+            
+            LOGGER.info(f"[XP] POST {url}, uploading {len(snapshots_to_upload)} snapshots")
             response = requests.post(url, json={"snapshots": snapshots_to_upload}, headers=headers, timeout=20)
             response.raise_for_status()
-            LOGGER.info(f"Uploaded {len(snapshots_to_upload)} snapshots")
+            
+            resp_data = response.json()
+            LOGGER.info(f"[XP] Upload response: {resp_data}")
 
-            # Step 5: Mark as uploaded
+            # Phase 1h: Mark snapshots as uploaded
             for record in pending:
                 self.outbox.mark_uploaded(record["id"])
             
             result["uploaded"] = len(pending)
+            LOGGER.info(f"[XP] Marked {len(pending)} snapshots as uploaded")
 
-        except Exception as e:
+        except requests.exceptions.HTTPError as e:
+            status_code = e.response.status_code
+            resp_text = e.response.text[:500]
+            
+            if status_code == 409:
+                msg = f"Snapshot conflict (409): {resp_text}"
+                LOGGER.error(f"[XP] {msg}")
+            elif status_code == 422:
+                msg = f"Snapshot validation failed (422): {resp_text}"
+                LOGGER.error(f"[XP] {msg}")
+            elif status_code == 403:
+                msg = f"Snapshot forbidden (403): {resp_text}"
+                LOGGER.error(f"[XP] {msg}")
+            else:
+                msg = f"Snapshot upload failed ({status_code}): {resp_text}"
+                LOGGER.error(f"[XP] {msg}")
+            
             # Mark as failed and retry later
-            error_msg = str(e)
+            error_msg = msg
             for record in pending:
                 self.outbox.mark_failed(record["id"], error_msg)
             
             result["failed"] = len(pending)
-            result["errors"].append(f"Upload failed: {error_msg}")
-            LOGGER.error(f"XPGoldTracker upload failed: {e}")
+            result["errors"].append(msg)
+            return result
 
-        # Cleanup old records
+        except Exception as e:
+            msg = f"Upload failed: {str(e)}"
+            result["errors"].append(msg)
+            
+            # Mark as failed and retry later
+            for record in pending:
+                self.outbox.mark_failed(record["id"], str(e))
+            
+            result["failed"] = len(pending)
+            LOGGER.error(f"[XP] {msg}")
+            return result
+
+        # Phase 1i: Cleanup old records
         cleaned = self.outbox.cleanup_old_records(days=30)
         if cleaned > 0:
-            LOGGER.debug(f"Cleaned up {cleaned} old outbox records")
+            LOGGER.debug(f"[XP] Cleaned up {cleaned} old outbox records")
 
+        LOGGER.info(f"[XP] Sync completed: {result['uploaded']} uploaded, {result['failed']} failed")
         return result
 
 

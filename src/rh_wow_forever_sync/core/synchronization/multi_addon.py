@@ -75,7 +75,7 @@ class MultiAddonSyncOrchestrator:
 
         return result
 
-    def sync(self, connection_id: str, forever_folder: Path) -> Dict[str, Any]:
+    def sync(self, connection_id: str, forever_folder: Path, account_id: str = None, language: str = "en") -> Dict[str, Any]:
         """
         Synchronize all supported addons.
         
@@ -88,6 +88,8 @@ class MultiAddonSyncOrchestrator:
         Args:
             connection_id: Connection ID for this device
             forever_folder: Path to _forever_ folder
+            account_id: Account ID to filter characters (optional)
+            language: Language/locale for addon data
         
         Returns:
             dict: Aggregated sync result
@@ -99,7 +101,11 @@ class MultiAddonSyncOrchestrator:
             "not_synced": 0,
             "errors": [],
             "addons": {},
+            "account_id": account_id,
+            "language": language,
         }
+
+        LOGGER.info(f"[SYNC] Starting multi-addon sync: connection_id={connection_id}, account_id={account_id}, language={language}")
 
         # Initialize catalog on first sync if not already done
         if not self._supported_addons:
@@ -110,7 +116,7 @@ class MultiAddonSyncOrchestrator:
                     return result
             except Exception as e:
                 result["errors"].append(f"Failed to initialize catalog: {str(e)}")
-                LOGGER.error(f"Catalog initialization failed: {e}")
+                LOGGER.error(f"[SYNC] Catalog initialization failed: {e}")
                 return result
 
         # Get all enabled supported addons
@@ -122,14 +128,16 @@ class MultiAddonSyncOrchestrator:
         # Sync each addon
         for addon_id, addon_info in supported.items():
             if not addon_info.get("enabled", False):
-                LOGGER.debug(f"Addon disabled: {addon_id}")
+                LOGGER.debug(f"[SYNC] Addon disabled: {addon_id}")
                 continue
 
             try:
                 addon_result = self._sync_addon(
                     addon_id, 
                     connection_id, 
-                    forever_folder
+                    forever_folder,
+                    account_id,
+                    language
                 )
                 
                 result["addons"][addon_id] = addon_result
@@ -137,6 +145,7 @@ class MultiAddonSyncOrchestrator:
                 result["uploaded"] += addon_result.get("uploaded", 0)
                 result["failed"] += addon_result.get("failed", 0)
                 result["not_synced"] += len(addon_result.get("not_synced", []))
+                result["errors"].extend(addon_result.get("errors", []))
 
             except Exception as e:
                 error_msg = t("err_addon_sync_failed", addon_id, str(e))
@@ -146,11 +155,12 @@ class MultiAddonSyncOrchestrator:
                     "success": False,
                     "error": str(e),
                 }
-                LOGGER.error(f"Addon sync failed: {addon_id}: {e}")
+                LOGGER.error(f"[SYNC] Addon sync failed: {addon_id}: {e}")
 
+        LOGGER.info(f"[SYNC] Multi-addon sync completed: {result['uploaded']} uploaded, {result['failed']} failed")
         return result
 
-    def _sync_addon(self, addon_id: str, connection_id: str, forever_folder: Path) -> Dict[str, Any]:
+    def _sync_addon(self, addon_id: str, connection_id: str, forever_folder: Path, account_id: str = None, language: str = "en") -> Dict[str, Any]:
         """
         Synchronize a single addon.
         
@@ -158,11 +168,13 @@ class MultiAddonSyncOrchestrator:
             addon_id: Addon identifier
             connection_id: Connection ID for this device
             forever_folder: Path to _forever_ folder
+            account_id: Account ID to filter characters (optional)
+            language: Language/locale for addon data
         
         Returns:
             dict: Addon-specific sync result
         """
-        LOGGER.info(f"Syncing addon: {addon_id}")
+        LOGGER.info(f"[SYNC] Syncing addon: {addon_id}, account_id={account_id}")
         
         # Get addon adapter
         adapter = addons.registry.get(addon_id)
@@ -174,9 +186,10 @@ class MultiAddonSyncOrchestrator:
         addon_name = addon_info.get("name") if addon_info else None
 
         # Extract characters for this addon
-        characters = adapter.extract_characters(forever_folder, addon_name)
+        # Phase 2: Pass language for locale mapping in snapshot extraction
+        characters = adapter.extract_characters(forever_folder, addon_name, language)
         if not characters:
-            LOGGER.warning(f"No characters found for addon: {addon_id}")
+            LOGGER.warning(f"[SYNC] No characters found for addon: {addon_id}")
             return {
                 "addon": addon_id,
                 "uploaded": 0,
@@ -186,12 +199,12 @@ class MultiAddonSyncOrchestrator:
 
         # Call addon-specific sync engine
         if addon_id == "xpgoldtracker":
-            result = self.xp_engine.sync(connection_id, characters)
+            result = self.xp_engine.sync(connection_id, characters, account_id, language)
             return result
         elif addon_id == "sagalog":
             # SagaLog uses existing engine
             # TODO: Integrate with existing SagaLog sync
-            LOGGER.info("SagaLog sync handled by legacy engine")
+            LOGGER.info("[SYNC] SagaLog sync handled by legacy engine")
             return {
                 "addon": addon_id,
                 "uploaded": 0,
