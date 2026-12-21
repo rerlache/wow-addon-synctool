@@ -30,6 +30,7 @@ classifiers = [
 dependencies = [
     "Pillow>=11.3.0",
     "pystray>=0.19.5",
+    "requests>=2.31.0",
 ]
 
 [project.urls]

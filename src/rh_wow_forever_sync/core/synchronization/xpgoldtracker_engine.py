@@ -3,13 +3,15 @@
 
 import hashlib
 import json
+import logging
+import requests
 import sqlite3
 import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Optional, List, Dict, Any
 
-from ...core.logging import logger
+LOGGER = logging.getLogger("RHWoWSync")
 
 
 class XPGoldTrackerOutbox:
@@ -208,11 +210,10 @@ class XPGoldTrackerSyncEngine:
         Args:
             api_client: API client for backend communication
             outbox: XPGoldTrackerOutbox instance
-            logger_obj: Logger instance (optional)
+            logger_obj: Logger instance (optional, unused - uses global LOGGER)
         """
         self.api_client = api_client
         self.outbox = outbox
-        self.log = logger_obj or logger
 
     def sync(self, connection_id: str, characters: List[Dict[str, Any]]) -> Dict[str, Any]:
         """
@@ -242,7 +243,7 @@ class XPGoldTrackerSyncEngine:
         }
 
         if not characters:
-            self.log.info("No XPGoldTracker characters to sync")
+            LOGGER.info("No XPGoldTracker characters to sync")
             return result
 
         # Filter out characters without GUID
@@ -255,7 +256,7 @@ class XPGoldTrackerSyncEngine:
             valid_chars.append(char)
 
         if not valid_chars:
-            self.log.warning(f"XPGoldTracker: {len(result['not_synced'])} characters not synced (no GUID)")
+            LOGGER.warning(f"XPGoldTracker: {len(result['not_synced'])} characters not synced (no GUID)")
             return result
 
         # Step 1: Report characters to backend
@@ -271,14 +272,16 @@ class XPGoldTrackerSyncEngine:
                 }
                 for c in valid_chars
             ]
-            self.api_client.post(
-                f"/xpgoldtracker/{connection_id}/characters",
-                json={"characters": char_list}
-            )
-            self.log.info(f"Reported {len(char_list)} characters to backend")
+            # Make HTTP POST request to report characters
+            base_url = self.api_client.base.rstrip('/')
+            url = f"{base_url}/xpgoldtracker/{connection_id}/v1/characters"
+            headers = {"Authorization": f"Bearer {self.api_client.token}"}
+            response = requests.post(url, json={"characters": char_list}, headers=headers, timeout=20)
+            response.raise_for_status()
+            LOGGER.info(f"Reported {len(char_list)} characters to backend")
         except Exception as e:
             result["errors"].append(f"Failed to report characters: {str(e)}")
-            self.log.error(f"Failed to report characters: {e}")
+            LOGGER.error(f"Failed to report characters: {e}")
             return result
 
         # Step 2: Queue snapshots for upload
@@ -290,7 +293,7 @@ class XPGoldTrackerSyncEngine:
         # Step 3: Get pending snapshots and upload
         pending = self.outbox.get_pending_snapshots(limit=50)
         if not pending:
-            self.log.info("No pending snapshots to upload")
+            LOGGER.info("No pending snapshots to upload")
             return result
 
         # Step 4: Batch upload
@@ -304,11 +307,13 @@ class XPGoldTrackerSyncEngine:
             })
 
         try:
-            upload_result = self.api_client.post(
-                f"/xpgoldtracker/{connection_id}/data",
-                json={"snapshots": snapshots_to_upload}
-            )
-            self.log.info(f"Uploaded {len(snapshots_to_upload)} snapshots")
+            # Make HTTP POST request to upload snapshots
+            base_url = self.api_client.base.rstrip('/')
+            url = f"{base_url}/xpgoldtracker/{connection_id}/v1/snapshots"
+            headers = {"Authorization": f"Bearer {self.api_client.token}"}
+            response = requests.post(url, json={"snapshots": snapshots_to_upload}, headers=headers, timeout=20)
+            response.raise_for_status()
+            LOGGER.info(f"Uploaded {len(snapshots_to_upload)} snapshots")
 
             # Step 5: Mark as uploaded
             for record in pending:
@@ -324,12 +329,12 @@ class XPGoldTrackerSyncEngine:
             
             result["failed"] = len(pending)
             result["errors"].append(f"Upload failed: {error_msg}")
-            self.log.error(f"XPGoldTracker upload failed: {e}")
+            LOGGER.error(f"XPGoldTracker upload failed: {e}")
 
         # Cleanup old records
         cleaned = self.outbox.cleanup_old_records(days=30)
         if cleaned > 0:
-            self.log.debug(f"Cleaned up {cleaned} old outbox records")
+            LOGGER.debug(f"Cleaned up {cleaned} old outbox records")
 
         return result
 

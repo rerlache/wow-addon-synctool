@@ -70,58 +70,91 @@ def _get_header_logo_path() -> Path:
     return _get_assets_path() / "RHWoWFToolsLogo-Header.png"
 
 
-def validate_addon_folder(forever_folder: Path) -> tuple[Path, Path, Path]:
-    """Find .toc, .lua SavedVariables, and inbox from a _forever_ addon structure."""
+def validate_addon_folder(forever_folder: Path, addon_slugs: list = None) -> dict:
+    """Find .toc, .lua SavedVariables, and inbox from a _forever_ addon structure.
+    
+    Args:
+        forever_folder: Path to _forever_ folder
+        addon_slugs: List of addon identifiers (e.g., ['sagalog', 'xpgoldtracker'])
+    
+    Returns:
+        Dict with addon_slug as key and (saved, toc, inbox) tuple as value
+    """
     forever_folder = forever_folder.resolve(strict=True)
     
     if not forever_folder.is_dir() or forever_folder.name != "_forever_":
         raise SyncError(t("err_select_folder"))
     
-    # Find .toc file in _forever_\Interface\addons\<AddonName>\
+    if not addon_slugs:
+        addon_slugs = []
+    
+    # Find all .toc files
     addons_path = forever_folder / "Interface" / "addons"
     if not addons_path.exists():
         raise SyncError(t("err_folder_validation", "Interface\\addons folder not found in _forever_"))
     
-    toc_files = list(addons_path.glob("*/*.toc"))
-    if not toc_files:
+    all_toc_files = list(addons_path.glob("*/*.toc"))
+    if not all_toc_files:
         raise SyncError(t("err_no_addon"))
-    if len(toc_files) > 1:
-        raise SyncError(t("err_folder_validation", "Multiple addons found; ensure only one addon folder exists"))
     
-    toc = toc_files[0]
-    addon_name = toc.stem
-    addon_folder = toc.parent
-    
-    # Validate .toc contains sync files
-    lines = toc.read_text(encoding="utf-8-sig").splitlines()
-    if "Core\\SyncInbox.lua" not in lines or "Core\\Sync.lua" not in lines:
-        raise SyncError(t("err_folder_validation", "Install the sync-enabled addon version, fully restart WoW, then /reload"))
-    
-    # Find SavedVariables in _forever_\WTF\Account\<ACCOUNT>\SavedVariables\<AddonName>.lua
+    # Find SavedVariables folder
     wtf_path = forever_folder / "WTF" / "Account"
     if not wtf_path.exists():
         raise SyncError(t("err_folder_validation", "WTF\\Account folder not found in _forever_"))
     
-    saved = None
-    for account_path in wtf_path.glob("*"):
-        if account_path.is_dir():
-            saved_vars_path = account_path / "SavedVariables"
-            if saved_vars_path.exists():
-                lua_file = saved_vars_path / f"{addon_name}.lua"
-                if lua_file.exists():
-                    if saved and saved != lua_file:
-                        raise SyncError(t("err_folder_validation", "Multiple WoW accounts found; ensure only one Account folder exists"))
-                    saved = lua_file
+    result = {}
     
-    if not saved:
-        raise SyncError(t("err_folder_validation", f"SavedVariables '{addon_name}.lua' not found"))
+    # For each selected addon, find its files
+    for addon_slug in addon_slugs:
+        # Find matching .toc file
+        toc = None
+        for toc_file in all_toc_files:
+            addon_name = toc_file.stem
+            # Check if this matches the expected addon name pattern
+            if addon_slug == "sagalog" and addon_name.lower() == "sagalog":
+                toc = toc_file
+                break
+            elif addon_slug == "xpgoldtracker" and addon_name.lower() == "xpgoldtracker":
+                toc = toc_file
+                break
+        
+        if not toc:
+            raise SyncError(t("err_folder_validation", f"Addon '{addon_slug}' .toc file not found"))
+        
+        addon_name = toc.stem
+        addon_folder = toc.parent
+        
+        # Only validate sync files for SagaLog (not needed for XPGoldTracker)
+        if addon_slug != "xpgoldtracker":
+            lines = toc.read_text(encoding="utf-8-sig").splitlines()
+            if "Core\\SyncInbox.lua" not in lines or "Core\\Sync.lua" not in lines:
+                raise SyncError(t("err_folder_validation", "Install the sync-enabled addon version, fully restart WoW, then /reload"))
+        
+        # Find SavedVariables for this addon
+        saved = None
+        for account_path in wtf_path.glob("*"):
+            if account_path.is_dir():
+                saved_vars_path = account_path / "SavedVariables"
+                if saved_vars_path.exists():
+                    lua_file = saved_vars_path / f"{addon_name}.lua"
+                    if lua_file.exists():
+                        if saved and saved != lua_file:
+                            raise SyncError(t("err_folder_validation", "Multiple WoW accounts found; ensure only one Account folder exists"))
+                        saved = lua_file
+        
+        if not saved:
+            raise SyncError(t("err_folder_validation", f"SavedVariables '{addon_name}.lua' not found"))
+        
+        # Inbox is optional (only required for SagaLog)
+        inbox = None
+        if addon_slug != "xpgoldtracker":
+            inbox = addon_folder / "Core" / "SyncInbox.lua"
+            if not inbox.exists():
+                raise SyncError(t("err_folder_validation", "Inbox not found in Core directory"))
+        
+        result[addon_slug] = (saved, toc, inbox)
     
-    # Validate inbox exists
-    inbox = addon_folder / "Core" / "SyncInbox.lua"
-    if not inbox.exists():
-        raise SyncError(t("err_folder_validation", "Inbox not found in Core directory"))
-    
-    return saved, toc, inbox
+    return result
 
 
 def find_addon_files(forever_folder: Path, addon_slug: str) -> tuple[Path, Path, Path] | None:
@@ -129,6 +162,7 @@ def find_addon_files(forever_folder: Path, addon_slug: str) -> tuple[Path, Path,
     
     Returns:
         Tuple of (saved_vars_path, toc_path, inbox_path) or None if not found
+        For XPGoldTracker, inbox_path will be None (not needed)
     """
     try:
         addons_path = forever_folder / "Interface" / "AddOns"
@@ -171,10 +205,8 @@ def find_addon_files(forever_folder: Path, addon_slug: str) -> tuple[Path, Path,
         if not saved:
             return None
         
-        # Find inbox
+        # Find inbox (optional, only for SagaLog)
         inbox = addon_folder / "Core" / "SyncInbox.lua"
-        if not inbox.exists():
-            return None
         
         return saved, toc, inbox
     except (OSError, ValueError):
@@ -301,10 +333,22 @@ class Application:
         status_label.pack(anchor="w", pady=(0, 12))
         
         if self.config:
-            addon_name = Path(self.config['saved']).stem
+            # Support both old and new config formats
+            if "addons" in self.config:
+                addon_configs = self.config["addons"]
+                selected_addons = self.config.get('selected_addons', list(addon_configs.keys()))
+                # Build SavedVariables display
+                saved_vars_text = "\n".join([f"- {addon}: {cfg['saved']}" for addon, cfg in addon_configs.items() if addon in selected_addons])
+            else:
+                # Old format
+                addon_name = Path(self.config['saved']).stem
+                selected_addons = self.config.get('selected_addons', [addon_name])
+                saved_vars_text = self.config['saved']
+            
+            addons_text = ", ".join(selected_addons) if selected_addons else "Unknown"
             command = f"/rhaddonSync {self.config['connection']}"
             text = (
-                f"API: {self.config['api']}\nAddon: {addon_name}\nSavedVariables: {self.config['saved']}\n\n"
+                f"API: {self.config['api']}\nAddon: {addons_text}\nSavedVariables:\n{saved_vars_text}\n\n"
                 f"{t('label_in_game_activation')}:\n" + command +
                 f"\n{t('label_reload')}. {t('label_web_import')}.\n\n"
                 f"{t('status_synced')}: {t('status_waiting')}/{t('status_paused')}. {t('status_error')}.\n"
@@ -506,18 +550,27 @@ class Application:
                 if not selected_addons:
                     raise SyncError(t("err_no_addon"))
                 
-                # For now, use the first selected addon (can be extended later for multi-addon support)
-                addon_slug = selected_addons[0]
-                addon_files = find_addon_files(Path(values["folder"]), addon_slug)
-                if not addon_files:
-                    raise SyncError(t("err_folder_validation", f"Addon '{addon_slug}' nicht gefunden"))
+                # Find files for all selected addons
+                addon_configs = {}
+                primary_addon = None
+                for addon_slug in selected_addons:
+                    addon_files = find_addon_files(Path(values["folder"]), addon_slug)
+                    if not addon_files:
+                        raise SyncError(t("err_folder_validation", f"Addon '{addon_slug}' nicht gefunden"))
+                    
+                    saved, toc, inbox = addon_files
+                    addon_configs[addon_slug] = {
+                        "saved": str(saved.resolve()),
+                        "toc": str(toc.resolve()),
+                        "inbox": str(inbox) if inbox else None
+                    }
+                    if primary_addon is None:
+                        primary_addon = addon_slug
+                        db = read_saved(saved)
+                        account_id = db.get("syncAccountId")
+                        if not isinstance(account_id, str) or not GUID.fullmatch(account_id):
+                            raise SyncError(t("err_update_addon"))
                 
-                saved, toc, inbox = addon_files
-                
-                db = read_saved(saved)
-                account_id = db.get("syncAccountId")
-                if not isinstance(account_id, str) or not GUID.fullmatch(account_id):
-                    raise SyncError(t("err_update_addon"))
                 if not values["code"].isascii() or not values["code"].isdigit() or len(values["code"]) != 6:
                     raise SyncError(t("err_invalid_code"))
                 
@@ -529,11 +582,11 @@ class Application:
                 connection = response["connectionId"]
                 Api(api_base, connection, token)
                 config = dict(api=api_base, connection=connection, account=account_id,
-                              saved=str(saved.resolve()), toc=str(toc.resolve()), inbox=str(inbox),
                               device=response["device"]["id"],
                               token=base64.b64encode(protect(token.encode("ascii"))).decode("ascii"),
                               language=lang_var.get(),
-                              selected_addons=selected_addons)
+                              selected_addons=selected_addons,
+                              addons=addon_configs)
                 atomic_write(self.config_path, json.dumps(config, ensure_ascii=True, indent=2))
                 self.config = config
                 window.destroy()
@@ -558,41 +611,160 @@ class Application:
     def run(self) -> None:
         store = None
         try:
+            LOGGER.info("Companion starting...")
             config = self.config
             if config is None:
                 raise SyncError(t("err_missing_config"))
-            saved, toc = Path(config["saved"]), Path(config["toc"])
-            # Validate by checking addon folder (via toc parent which is the addon folder)
-            addon_folder = toc.parent
-            _, _, inbox = validate_addon_folder(addon_folder)
-            if str(inbox) != config["inbox"]:
-                raise SyncError(t("err_inbox_changed"))
+            
+            # Support both old format (saved/toc at top level) and new format (addons dict)
+            if "addons" in config:
+                addon_configs = config["addons"]
+            else:
+                # Migrate old format to new format
+                addon_slug = Path(config["saved"]).stem.lower()
+                addon_configs = {
+                    addon_slug: {
+                        "saved": config["saved"],
+                        "toc": config["toc"],
+                        "inbox": config.get("inbox")
+                    }
+                }
+            
+            LOGGER.info(f"Loaded addon configs: {list(addon_configs.keys())}")
+            
+            # Use first addon's saved path to find _forever_ folder
+            first_addon_saved = Path(list(addon_configs.values())[0]["saved"])
+            
+            # Find _forever_ folder from saved path
+            saved_path = first_addon_saved.resolve()
+            LOGGER.info(f"Resolved saved path: {saved_path}")
+            forever_folder = None
+            for parent in [saved_path] + list(saved_path.parents):
+                if parent.name == "_forever_":
+                    forever_folder = parent
+                    break
+            
+            if not forever_folder:
+                raise SyncError("Could not find _forever_ folder")
+            
+            LOGGER.info(f"Found _forever_ folder: {forever_folder}")
+            
+            # Get selected addons
+            selected_addons = config.get("selected_addons", list(addon_configs.keys()))
+            if not selected_addons:
+                raise SyncError("No addons selected")
+            
+            LOGGER.info(f"Selected addons: {selected_addons}")
+            
+            # Validate all selected addons
+            try:
+                addon_files = validate_addon_folder(forever_folder, selected_addons)
+            except Exception as e:
+                LOGGER.error(f"Validation failed: {e}", exc_info=True)
+                raise
+            
+            # Check inbox for SagaLog only if it's selected
+            if "sagalog" in selected_addons:
+                _, _, inbox = addon_files["sagalog"]
+                # Only validate inbox path if SagaLog is being used and inbox was previously configured
+                if addon_configs.get("sagalog", {}).get("inbox") is not None and inbox is not None:
+                    if str(inbox) != addon_configs.get("sagalog", {}).get("inbox"):
+                        # For multi-addon setups, inbox paths may differ - warn but don't fail
+                        LOGGER.warning(f"Inbox path changed: {addon_configs.get('sagalog', {}).get('inbox')} -> {inbox}")
+                        # Update config with the new inbox path
+                        addon_configs.setdefault("sagalog", {})["inbox"] = str(inbox)
+            
             token = protect(base64.b64decode(config["token"], validate=True), decrypt=True).decode("ascii")
+            LOGGER.info("Token decoded successfully")
             api = Api(config["api"], config["connection"], token)
-            binding = {key: config[key] for key in ("api", "connection", "account", "device", "saved", "toc")}
+            LOGGER.info("API client created")
+            binding = {key: config[key] for key in ("api", "connection", "account", "device") if key in config}
+            LOGGER.info(f"Binding: {binding}")
             store = Store(self.directory / "queue.sqlite3", binding)
-            engine = Engine(api, store, saved, inbox, config["account"], self.stop)
-            next_web, signature = 0.0, None
+            LOGGER.info("Store created")
+            
+            # Setup engines for each addon
+            engines = {}
+            if "sagalog" in selected_addons:
+                saved_sl, _, inbox_sl = addon_files["sagalog"]
+                engines["sagalog"] = Engine(api, store, saved_sl, inbox_sl, config["account"], self.stop)
+            
+            orchestrator = None
+            if "xpgoldtracker" in selected_addons:
+                from ..core.synchronization.multi_addon import MultiAddonSyncOrchestrator
+                orchestrator = MultiAddonSyncOrchestrator(api, self.directory)
+            
+            # Indicate that sync is ready
+            self.events.put(("status", (t("status_waiting"), "#b7a060")))
+            
+            # Main sync loop
+            next_sync = 0.0
+            next_web = 0.0
+            signature = None
+            current = None
+            
             while not self.stop.is_set():
                 if not self.paused.is_set():
-                    current = None
-                    try:
-                        stat = saved.stat()
-                        current = (stat.st_mtime_ns, stat.st_size)
-                        if current != signature or time.monotonic() >= next_web or self.wake.is_set():
-                            self.wake.clear()
-                            message = engine.cycle()
-                            signature, next_web = current, time.monotonic() + 30
-                            color = "#e0a020" if store.state["pending"] else "#30b060"
+                    current_time = time.monotonic()
+                    
+                    # Sync SagaLog
+                    if "sagalog" in engines:
+                        try:
+                            current = None
+                            saved_sl, _, _ = addon_files["sagalog"]
+                            stat = saved_sl.stat()
+                            current = (stat.st_mtime_ns, stat.st_size)
+                            if current != signature or current_time >= next_web or self.wake.is_set():
+                                self.wake.clear()
+                                message = engines["sagalog"].cycle()
+                                signature, next_web = current, current_time + 30
+                                color = "#e0a020" if store.state["pending"] else "#30b060"
+                                self.events.put(("status", (message, color)))
+                        except (ValueError, KeyError, TypeError, OSError, sqlite3.Error) as error:
+                            LOGGER.error("SagaLog sync error: %s", error)
+                            self.events.put(("status", (str(error), "#d04040")))
+                            next_web = current_time + 30
+                    
+                    # Sync XPGoldTracker
+                    if orchestrator and current_time >= next_sync:
+                        self.wake.clear()
+                        try:
+                            result = orchestrator.sync(config["connection"], forever_folder)
+                            uploaded = result.get("uploaded", 0)
+                            failed = result.get("failed", 0)
+                            errors = result.get("errors", [])
+                            
+                            if errors:
+                                message = f"XPGoldTracker: {errors[0]}"
+                                color = "#d04040"
+                            elif failed > 0:
+                                message = f"XPGoldTracker: {uploaded} uploaded, {failed} failed"
+                                color = "#e0a020"
+                            elif uploaded > 0:
+                                message = f"XPGoldTracker: {uploaded} snapshots synced"
+                                color = "#30b060"
+                            else:
+                                message = "XPGoldTracker: waiting for data..."
+                                color = "#30b060"
+                            
                             self.events.put(("status", (message, color)))
-                    except (ValueError, KeyError, TypeError, OSError, sqlite3.Error) as error:
-                        LOGGER.error("Synchronization stopped/retrying: %s", error)
-                        self.events.put(("status", (str(error), "#d04040")))
-                        # Retry network and incomplete-file failures without a busy loop.
-                        signature, next_web = current, time.monotonic() + 30
-                self.stop.wait(2)
-        except (ValueError, KeyError, TypeError, OSError, sqlite3.Error) as error:
-            LOGGER.error("Companion could not start: %s", error)
+                            next_sync = current_time + 30
+                        except Exception as error:
+                            LOGGER.error("XPGoldTracker sync error: %s", error)
+                            self.events.put(("status", (str(error), "#d04040")))
+                            next_sync = current_time + 30
+                else:
+                    # If paused, just wait
+                    pass
+                
+                # Sleep with early wake-up on explicit sync request or stop signal
+                if self.wake.is_set() or self.stop.is_set():
+                    # Don't sleep if wake was just requested or if stopping
+                    self.wake.clear()
+                else:
+                    self.stop.wait(2)
+        except Exception as error:
+            LOGGER.error("Companion could not start: %s", error, exc_info=True)
             self.events.put(("status", (str(error), "#d04040")))
         finally:
             if store:
@@ -608,6 +780,8 @@ class Application:
                 if self.paused.is_set():
                     self.paused.clear()
                     self.wake.set()
+                    self.status.set(t("status_syncing"))
+                    self.icon.icon = icon_image("#30b060")
                 else:
                     self.paused.set()
                     self.status.set(t("status_paused_msg"))

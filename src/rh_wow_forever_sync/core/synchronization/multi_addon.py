@@ -1,14 +1,16 @@
 # -*- coding: utf-8 -*-
 """Multi-addon synchronization orchestrator."""
 
+import logging
 from typing import Dict, List, Any, Optional
 from pathlib import Path
 
 from ... import addons
 from .xpgoldtracker_engine import XPGoldTrackerOutbox, XPGoldTrackerSyncEngine
 from ..api.catalog import AddonCatalog
-from ...core.logging import logger
 from ...utils.i18n import t
+
+LOGGER = logging.getLogger("RHWoWSync")
 
 
 class MultiAddonSyncOrchestrator:
@@ -30,6 +32,9 @@ class MultiAddonSyncOrchestrator:
         self.xp_outbox = XPGoldTrackerOutbox(db_path / "xp_outbox.db")
         self.xp_engine = XPGoldTrackerSyncEngine(api_client, self.xp_outbox)
         
+        # Initialize supported addons dict (will be populated on first sync)
+        self._supported_addons = {}
+        
         self._addon_engines = {
             "xpgoldtracker": self.xp_engine,
         }
@@ -49,24 +54,24 @@ class MultiAddonSyncOrchestrator:
         }
 
         try:
-            logger.info("Fetching addon catalog...")
+            LOGGER.info("Fetching addon catalog...")
             self.catalog.fetch_catalog()
             
-            logger.info("Validating supported addons...")
-            supported = self.catalog.validate_supported_addons()
+            LOGGER.info("Validating supported addons...")
+            self._supported_addons = self.catalog.validate_supported_addons()
             
-            if not supported:
+            if not self._supported_addons:
                 result["errors"].append(t("err_no_supported_addons"))
                 result["success"] = False
             else:
-                for addon_id, addon_info in supported.items():
+                for addon_id, addon_info in self._supported_addons.items():
                     result["supported_addons"][addon_id] = addon_info
-                    logger.info(t("msg_addon_supported", addon_info["name"], addon_info["version"]))
+                    LOGGER.info(t("msg_addon_supported", addon_info["name"], addon_info["version"]))
 
         except Exception as e:
             result["success"] = False
             result["errors"].append(t("err_catalog_fetch_failed", str(e)))
-            logger.error(f"Catalog initialization failed: {e}")
+            LOGGER.error(f"Catalog initialization failed: {e}")
 
         return result
 
@@ -96,6 +101,18 @@ class MultiAddonSyncOrchestrator:
             "addons": {},
         }
 
+        # Initialize catalog on first sync if not already done
+        if not self._supported_addons:
+            try:
+                init_result = self.initialize()
+                if not init_result.get("success", False):
+                    result["errors"].extend(init_result.get("errors", []))
+                    return result
+            except Exception as e:
+                result["errors"].append(f"Failed to initialize catalog: {str(e)}")
+                LOGGER.error(f"Catalog initialization failed: {e}")
+                return result
+
         # Get all enabled supported addons
         supported = self.catalog.get_all_supported()
         if not supported:
@@ -105,7 +122,7 @@ class MultiAddonSyncOrchestrator:
         # Sync each addon
         for addon_id, addon_info in supported.items():
             if not addon_info.get("enabled", False):
-                logger.debug(f"Addon disabled: {addon_id}")
+                LOGGER.debug(f"Addon disabled: {addon_id}")
                 continue
 
             try:
@@ -129,7 +146,7 @@ class MultiAddonSyncOrchestrator:
                     "success": False,
                     "error": str(e),
                 }
-                logger.error(f"Addon sync failed: {addon_id}: {e}")
+                LOGGER.error(f"Addon sync failed: {addon_id}: {e}")
 
         return result
 
@@ -145,7 +162,7 @@ class MultiAddonSyncOrchestrator:
         Returns:
             dict: Addon-specific sync result
         """
-        logger.info(f"Syncing addon: {addon_id}")
+        LOGGER.info(f"Syncing addon: {addon_id}")
         
         # Get addon adapter
         adapter = addons.registry.get(addon_id)
@@ -159,7 +176,7 @@ class MultiAddonSyncOrchestrator:
         # Extract characters for this addon
         characters = adapter.extract_characters(forever_folder, addon_name)
         if not characters:
-            logger.warning(f"No characters found for addon: {addon_id}")
+            LOGGER.warning(f"No characters found for addon: {addon_id}")
             return {
                 "addon": addon_id,
                 "uploaded": 0,
@@ -174,7 +191,7 @@ class MultiAddonSyncOrchestrator:
         elif addon_id == "sagalog":
             # SagaLog uses existing engine
             # TODO: Integrate with existing SagaLog sync
-            logger.info("SagaLog sync handled by legacy engine")
+            LOGGER.info("SagaLog sync handled by legacy engine")
             return {
                 "addon": addon_id,
                 "uploaded": 0,
