@@ -3,9 +3,9 @@ requires = ["setuptools>=45", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "wow-addon-synctool"
+name = "rh-wow-sync"
 version = "0.1.0"
-description = "Windows system tray companion for syncing WoW addon data to web portals"
+description = "Windows system tray companion for syncing RH - WoW Forever Tools addon data"
 readme = "README.md"
 requires-python = ">=3.11"
 license = {text = "MIT"}
@@ -38,7 +38,7 @@ Repository = "https://github.com/rerlache/wow-addon-synctool.git"
 Issues = "https://github.com/rerlache/wow-addon-synctool/issues"
 
 [project.scripts]
-synctool = "app:main"
+rhwowsync = "app:main"
 
 [tool.setuptools]
 py-modules = ["app", "sync", "lua_data", "windows"]

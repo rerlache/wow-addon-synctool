@@ -1,20 +1,21 @@
-# WoW Addon SyncTool
+# RH - WoW Forever Tools: Sync Client
 
-**RH - WoW: Forever Tool SyncClient** — Sync your data from addons to the web-portal
+**Bidirectional sync companion** for World of Warcraft addons with web portal integration.
 
-A Python-based Windows system tray companion application for bidirectional synchronization of World of Warcraft addon data (tasks, history, completions, deletions) with a web-based portal.
+A Python-based Windows system tray companion application for seamless synchronization of addon data (tasks, history, completions, deletions) between your World of Warcraft installation and the [RH - WoW Forever Tools web portal](https://github.com/rerlache/wow-addons/tree/main/web-interface).
 
-Originally developed for [SagaLog](https://github.com/rerlache/SagaLog), this tool is now a standalone project designed to support multiple addons with web-sync capabilities.
+Part of the **RH - WoW Forever Tools** suite of World of Warcraft addons crafted as a passion project.
 
 ## Features
 
-- 🔄 **Bidirectional Sync**: Automatically synchronize addon data with a web portal
+- 🔄 **Bidirectional Sync**: Automatically synchronize addon data with the web portal
 - 💾 **Durable Storage**: Local SQLite database for reliable data management
 - 🔐 **Secure**: HTTPS-only API communication with device pairing
 - ⏱️ **Smart Timing**: File watching (2s) and web polling (30s) for efficient sync
 - 🛡️ **Safe**: Atomic writes, never touches SavedVariables directly
 - 🎮 **Multi-Character**: Sync all characters in a WoW account
 - 🪟 **System Tray**: Lightweight Windows system tray application
+- 🧩 **Multi-Addon Ready**: Designed to support multiple addons with web-sync
 
 ## Quick Start
 
@@ -84,12 +85,25 @@ The sync tool consists of three main components:
 
 ## Extending to Other Addons
 
-To add support for a new addon:
+This sync client is designed from the ground up to support multiple addons. To add support for a new addon:
 
-1. Ensure the addon has a sync-enabled version with Lua sync code
-2. Create a compatible web API endpoint (following SagaLog's v2 API specification)
-3. Update path validation in `app.py` as needed
-4. The sync engine (`sync.py`) is addon-agnostic and should work with minimal changes
+1. **Addon Requirements**:
+   - Must have a sync-enabled version that writes to `Core/SyncInbox.lua`
+   - Must write data in the expected JSON format with `syncId`, `type`, `text`, etc.
+
+2. **API Requirements**:
+   - HTTPS endpoint following the v2 API specification
+   - Device pairing endpoint
+   - Connection status endpoint
+   - Conflict resolution capability
+
+3. **Configuration Steps**:
+   - Update path validation in `app.py` as needed
+   - Register the addon in the web portal
+   - The sync engine (`sync.py`) is addon-agnostic and should work with minimal changes
+
+Currently integrated addons:
+- **SagaLog** (Tasks & History sync)
 
 ## License
 

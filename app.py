@@ -1,4 +1,4 @@
-"""SagaLogSync Windows tray entry point."""
+"""RH - WoW Forever Tools: Sync Client Windows tray entry point."""
 
 import argparse
 import base64
@@ -24,31 +24,39 @@ from sync import GUID, Api, Engine, Store, SyncError, atomic_write
 from windows import Instance, protect
 
 VERSION = "0.1.0"
-LOGGER = logging.getLogger("SagaLogSync")
-ICON_PATH = Path(__file__).resolve().parent / "SagaLog.jpg"
-WINDOW_ICON_PATH = Path(__file__).resolve().parent / "SagaLog.ico"
+LOGGER = logging.getLogger("RHWoWSync")
+ICON_PATH = Path(__file__).resolve().parent / "RHWoW.png"
+WINDOW_ICON_PATH = Path(__file__).resolve().parent / "RHWoW.ico"
 
 
 def validate_paths(saved: Path, toc: Path) -> Path:
     saved, toc = saved.resolve(strict=True), toc.resolve(strict=True)
-    if (len(saved.parents) < 5 or saved.name != "SagaLog.lua" or saved.parent.name != "SavedVariables"
+    # Validate SavedVariables path structure: WTF\Account\<ACCOUNT>\SavedVariables\<AddonName>.lua
+    if (len(saved.parents) < 5 or saved.parent.name != "SavedVariables"
             or saved.parents[2].name != "Account" or saved.parents[3].name != "WTF"):
-        raise SyncError("Choose WTF\\Account\\<ACCOUNT>\\SavedVariables\\SagaLog.lua")
+        raise SyncError("Choose WTF\\Account\\<ACCOUNT>\\SavedVariables\\<AddonName>.lua")
+    
+    addon_name = saved.stem  # Remove .lua extension
     client = saved.parents[4]
-    if toc != client / "Interface" / "AddOns" / "SagaLog" / "SagaLog.toc":
-        raise SyncError("Addon and SavedVariables must belong to the same WoW installation")
+    toc_expected = client / "Interface" / "AddOns" / addon_name / f"{addon_name}.toc"
+    
+    if toc != toc_expected:
+        raise SyncError(f"Addon and SavedVariables must belong to the same WoW installation ({addon_name})")
+    
     lines = toc.read_text(encoding="utf-8-sig").splitlines()
     if "Core\\SyncInbox.lua" not in lines or "Core\\Sync.lua" not in lines:
-        raise SyncError("Install the sync-enabled addon, fully restart WoW, then /reload")
+        raise SyncError("Install the sync-enabled addon version, fully restart WoW, then /reload")
+    
     inbox = toc.parent / "Core" / "SyncInbox.lua"
     if inbox.resolve(strict=True).parent != (toc.parent / "Core").resolve():
-        raise SyncError("Inbox must be inside the selected addon")
+        raise SyncError("Inbox must be inside the selected addon's Core directory")
     return inbox
 
 
 def icon_image(color: str) -> Image.Image:
     with Image.open(ICON_PATH) as source:
         image = source.convert("RGBA").resize((64, 64), Image.Resampling.LANCZOS)
+    # Apply a subtle status indicator overlay
     draw = ImageDraw.Draw(image)
     draw.ellipse((41, 41, 62, 62), fill=color, outline="white", width=2)
     return image
@@ -66,13 +74,13 @@ class Application:
         self.config_path = directory / "config.json"
         self.config = json.loads(self.config_path.read_text(encoding="utf-8")) if self.config_path.exists() else None
         self.last_notice = ""
-        self.icon = pystray.Icon("SagaLogSync", icon_image("#e0a020"), "SagaLogSync",
+        self.icon = pystray.Icon("RHWoWSync", icon_image("#d7ba78"), "RH - WoW Forever Tools Sync",
                                  menu=pystray.Menu(
-                                     pystray.MenuItem("Status / Einrichtung", lambda: self.events.put(("show", None)),
+                                     pystray.MenuItem("Status / Setup", lambda: self.events.put(("show", None)),
                                                       default=True),
-                                     pystray.MenuItem("Jetzt synchronisieren", lambda: self.wake.set()),
-                                     pystray.MenuItem("Pause / Fortsetzen", lambda: self.events.put(("pause", None))),
-                                     pystray.MenuItem("Beenden", lambda: self.events.put(("quit", None)))))
+                                     pystray.MenuItem("Sync Now", lambda: self.wake.set()),
+                                     pystray.MenuItem("Pause / Resume", lambda: self.events.put(("pause", None))),
+                                     pystray.MenuItem("Exit", lambda: self.events.put(("quit", None)))))
         self.icon.run_detached()
         root.after(200, self.pump)
         if self.config:
@@ -87,36 +95,37 @@ class Application:
             return
         window = self.window = tk.Toplevel(self.root)
         window.iconbitmap(str(WINDOW_ICON_PATH))
-        window.title("SagaLogSync " + VERSION)
+        window.title("RH - WoW Forever Tools Sync " + VERSION)
         window.geometry("760x510")
         window.protocol("WM_DELETE_WINDOW", window.withdraw)
         panel = ttk.Frame(window, padding=16)
         panel.pack(fill="both", expand=True)
         ttk.Label(panel, textvariable=self.status, wraplength=700).pack(anchor="w", pady=(0, 12))
         if self.config:
+            addon_name = Path(self.config['saved']).stem
+            command = f"/rhaddonSync {self.config['connection']}"
             text = (
-                f"API: {self.config['api']}\nSavedVariables: {self.config['saved']}\n\n"
-                "Im Spiel aktivieren:\n/sagalogsync " + self.config["connection"] +
-                "\nDanach /reload. Webaenderungen brauchen einen Import-/reload und einen weiteren "
-                "Speichervorgang fuer die Bestaetigung.\n\n"
-                "Gruen: abgeglichen. Gelb: wartet/pausiert. Rot: Fehler.\n"
-                "Gespeicherte Datei wird alle 2 Sekunden geprueft; Webaenderungen alle 30 Sekunden.\n"
-                "Das Tool schreibt niemals in SavedVariables.\n\n"
-                "Zum Deaktivieren: /sagalogsync off, /reload und Tool beenden.\n"
-                "Geraet bei Bedarf auf der Website widerrufen.\n\n"
-                f"Lokale Konfiguration, Warteschlange und Log: {self.directory}"
+                f"API: {self.config['api']}\nAddon: {addon_name}\nSavedVariables: {self.config['saved']}\n\n"
+                "In-game activation:\n" + command +
+                "\nThen /reload. Web changes require an import /reload and another save for confirmation.\n\n"
+                "Green: synced. Yellow: waiting/paused. Red: error.\n"
+                "Saved file is checked every 2 seconds; web changes every 30 seconds.\n"
+                "The tool never writes to SavedVariables directly.\n\n"
+                "To disable: /rhaddonSync off, /reload and exit this tool.\n"
+                "Revoke device access on the website if needed.\n\n"
+                f"Local config, queue and logs: {self.directory}"
             )
             box = tk.Text(panel, height=20, wrap="word")
             box.insert("1.0", text)
             box.configure(state="disabled")
             box.pack(fill="both", expand=True)
-            ttk.Button(panel, text="Jetzt synchronisieren", command=self.wake.set).pack(anchor="w", pady=8)
+            ttk.Button(panel, text="Sync Now", command=self.wake.set).pack(anchor="w", pady=8)
             return
         fields: dict[str, tk.StringVar] = {}
         defaults = {"api": "https://robin.fam-handle.at/WoWAddons/api/v1"}
-        labels = (("api", "HTTPS-API-Basisadresse"),
-                  ("code", "6-stelliger Verknuepfungscode"), ("saved", "SavedVariables: SagaLog.lua"),
-                  ("toc", "Installiertes Addon: SagaLog.toc"))
+        labels = (("api", "HTTPS API Base URL"),
+                  ("code", "6-digit pairing code"), ("saved", "SavedVariables: <AddonName>.lua"),
+                  ("toc", "Installed addon: <AddonName>.toc"))
         for key, label in labels:
             ttk.Label(panel, text=label).pack(anchor="w")
             row = ttk.Frame(panel)
@@ -125,12 +134,12 @@ class Application:
             ttk.Entry(row, textvariable=fields[key], show="*" if key == "code" else "").pack(
                 side="left", fill="x", expand=True)
             if key in ("saved", "toc"):
-                ttk.Button(row, text="Auswaehlen", command=lambda name=key: fields[name].set(
-                    filedialog.askopenfilename(parent=window, filetypes=[("SagaLog", "*.lua" if name == "saved" else "*.toc")])
+                ttk.Button(row, text="Browse", command=lambda name=key: fields[name].set(
+                    filedialog.askopenfilename(parent=window, filetypes=[("All", "*.lua" if name == "saved" else "*.toc")])
                 )).pack(side="right")
         consent = tk.BooleanVar(value=False)
         ttk.Checkbutton(panel, variable=consent, text=(
-            "Alle bekannten Charaktere dieses WoW-Accounts und ihre Aufgaben synchronisieren."
+            "Sync all known characters of this WoW account and their data."
         )).pack(anchor="w", pady=8)
 
         def pair() -> None:
@@ -147,7 +156,7 @@ class Application:
                 if not values["code"].isascii() or not values["code"].isdigit() or len(values["code"]) != 6:
                     raise SyncError("A six-digit pairing code is required")
                 api = Api(values["api"])
-                response = api.call("POST", "", {"code": values["code"], "deviceName": "SagaLogSync Windows"}, pairing=True)
+                response = api.call("POST", "", {"code": values["code"], "deviceName": "RH - WoW Sync"}, pairing=True)
                 token = response["token"]
                 connection = response["connectionId"]
                 Api(values["api"], connection, token)
@@ -162,14 +171,14 @@ class Application:
                 self.start()
             except (ValueError, KeyError, TypeError, OSError) as error:
                 LOGGER.error("Pairing failed: %s", error)
-                messagebox.showerror("SagaLogSync", str(error), parent=window)
+                messagebox.showerror("RH - WoW Forever Tools Sync", str(error), parent=window)
 
-        ttk.Button(panel, text="Verknuepfen und starten", command=pair).pack(anchor="w", pady=8)
+        ttk.Button(panel, text="Pair and Start", command=pair).pack(anchor="w", pady=8)
 
     def start(self) -> None:
         if self.worker and self.worker.is_alive():
             return
-        self.worker = threading.Thread(target=self.run, name="SagaLogSync", daemon=False)
+        self.worker = threading.Thread(target=self.run, name="RHWoWSync", daemon=False)
         self.worker.start()
 
     def run(self) -> None:
@@ -229,16 +238,16 @@ class Application:
                     self.icon.icon = icon_image("#e0a020")
             elif action == "quit":
                 self.stop.set()
-                self.status.set("Wird beendet; laufender Dateizugriff/API-Aufruf wird abgeschlossen.")
+                self.status.set("Shutting down; completing active file access/API calls.")
             elif action == "status":
                 message, color = payload
                 if self.paused.is_set():
-                    message, color = "Pausiert. Letzter Stand: " + message, "#e0a020"
+                    message, color = "Paused. Last state: " + message, "#d7ba78"
                 self.status.set(message)
-                self.icon.title = ("SagaLogSync: " + message)[:127]
+                self.icon.title = ("RH - WoW Sync: " + message)[:127]
                 self.icon.icon = icon_image(color)
                 if color != "#30b060" and message != self.last_notice:
-                    self.icon.notify(message, "SagaLogSync")
+                    self.icon.notify(message, "RH - WoW Forever Tools Sync")
                     self.last_notice = message
         if self.stop.is_set() and (self.worker is None or not self.worker.is_alive()):
             self.icon.stop()
@@ -248,22 +257,22 @@ class Application:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="SagaLog Windows tray companion")
+    parser = argparse.ArgumentParser(description="RH - WoW Forever Tools Windows sync companion")
     parser.add_argument("--check", action="store_true", help="Check packaged runtime without starting the tray")
     args = parser.parse_args()
     if args.check:
-        probe = b"SagaLogSync runtime check"
+        probe = b"RHWoWSync runtime check"
         if protect(protect(probe), decrypt=True) != probe:
             raise SyncError("DPAPI roundtrip failed")
-        icon_image("#e0a020")
+        icon_image("#d7ba78")
         with Image.open(WINDOW_ICON_PATH) as icon:
             icon.verify()
         print(json.dumps({"version": VERSION, "Pillow": importlib.metadata.version("Pillow"),
                           "pystray": importlib.metadata.version("pystray"), "dpapi": "ok"}))
         return
     if os.name != "nt":
-        raise SystemExit("SagaLogSync requires Windows")
-    directory = Path(os.environ["LOCALAPPDATA"]) / "SagaLogSync"
+        raise SystemExit("RH - WoW Forever Tools Sync requires Windows")
+    directory = Path(os.environ["LOCALAPPDATA"]) / "RHWoWSync"
     directory.mkdir(parents=True, exist_ok=True)
     handler = logging.handlers.RotatingFileHandler(directory / "sync.log", maxBytes=262144, backupCount=2, encoding="utf-8")
     logging.basicConfig(level=logging.INFO, handlers=[handler], format="%(asctime)s %(levelname)s %(message)s")
@@ -276,7 +285,7 @@ def main() -> None:
         root.mainloop()
     except (ValueError, KeyError, TypeError, OSError, sqlite3.Error) as error:
         LOGGER.error("Application failed: %s", error)
-        messagebox.showerror("SagaLogSync", str(error), parent=root)
+        messagebox.showerror("RH - WoW Forever Tools Sync", str(error), parent=root)
         raise SystemExit(1) from None
     finally:
         if instance:
