@@ -85,25 +85,27 @@ jobs:
           echo "changelog_found=false" >> $env:GITHUB_OUTPUT
         }
     
-    - name: Create GitHub Release
-      uses: softprops/action-gh-release@v1
-      with:
-        tag_name: v${{ steps.version.outputs.version }}
-        name: RH WoW Forever Sync v${{ steps.version.outputs.version }}
-        body_path: version_notes.txt
-        draft: false
-        prerelease: false
-        files: |
-          ${{ env.ZIP_FILE }}
-          dist/RHWoWSync.exe
-          CHANGELOG.md
+    - name: Create GitHub Release with assets
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: |
+        # Lese Version
+        $version = "${{ steps.version.outputs.version }}"
+        $changelog = Get-Content "version_notes.txt" -Raw
+        
+        # Erstelle Release mit gh CLI
+        gh release create "v${version}" `
+          --title "RH WoW Forever Sync v${version}" `
+          --notes "$changelog" `
+          "dist/RHWoWSync.exe" `
+          "${{ env.ZIP_FILE }}"
+        
+        Write-Host "✓ Release v${version} created successfully" -ForegroundColor Green
     
-    - name: Upload release artifacts
+    - name: Upload release artifacts (for backup)
       uses: actions/upload-artifact@v4
       with:
-        name: release-artifacts
+        name: release-artifacts-v${{ steps.version.outputs.version }}
         path: |
           ${{ env.ZIP_FILE }}
           dist/RHWoWSync.exe
