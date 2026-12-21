@@ -217,7 +217,7 @@ TRANSLATIONS = {
 class I18n:
     """Simple internationalization manager."""
     
-    def __init__(self, language: Language = "de"):
+    def __init__(self, language: Language = "en"):
         self.language = language
         self.translations = TRANSLATIONS.get(language, TRANSLATIONS["en"])
     
@@ -262,7 +262,7 @@ class I18n:
 
 
 # Global i18n instance
-_i18n = I18n("de")
+_i18n = I18n()
 
 
 def set_language(language: Language) -> None:

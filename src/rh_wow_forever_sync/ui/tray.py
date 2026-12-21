@@ -329,8 +329,7 @@ class Application:
                                  bg=BG_PRIMARY, font=("Arial", 9, "bold"))
             lang_label.pack(side="left", padx=(0, 8))
             
-            current_lang = self.config.get("language", "de") if self.config else "de"
-            lang_var = tk.StringVar(value=current_lang)
+            lang_var = tk.StringVar(value=get_language())
             
             def change_language(lang):
                 set_language(lang)
