@@ -316,12 +316,19 @@ class Application:
         lang_frame = tk.Frame(panel, bg=BG_PRIMARY)
         lang_frame.pack(fill="x", pady=(0, 12))
         
+        def change_setup_language(lang):
+            """Change language and refresh UI immediately during setup."""
+            set_language(lang)
+            # Refresh the entire setup form by redrawing it
+            window.destroy()
+            self.show()
+        
         for lang_code, lang_name in [("de", "Deutsch"), ("en", "English")]:
             lang_radio = tk.Radiobutton(lang_frame, text=lang_name, variable=lang_var, value=lang_code,
                                        fg=TEXT_PRIMARY, bg=BG_PRIMARY, selectcolor=BG_SECONDARY,
                                        activebackground=BG_PRIMARY, activeforeground=ACCENT_GOLD,
                                        font=("Arial", 9),
-                                       command=lambda lang=lang_code: set_language(lang))
+                                       command=lambda lang=lang_code: change_setup_language(lang))
             lang_radio.pack(anchor="w", side="left", padx=(0, 16))
         
         # Consent checkbox
