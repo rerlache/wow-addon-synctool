@@ -31,7 +31,7 @@ def protect(data: bytes, decrypt: bool = False) -> bytes:
         function = crypt.CryptProtectData
         function.argtypes = [ctypes.POINTER(Blob), wintypes.LPCWSTR, ctypes.c_void_p,
                              ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(Blob)]
-        args = (ctypes.byref(source), "SagaLogSync device token", None, None, None, 1, ctypes.byref(target))
+        args = (ctypes.byref(source), "RH - WoW Forever Tools Sync device token", None, None, None, 1, ctypes.byref(target))
     function.restype = wintypes.BOOL
     if not function(*args):
         raise ctypes.WinError(ctypes.get_last_error())
@@ -49,13 +49,13 @@ class Instance:
         kernel.CloseHandle.argtypes = [wintypes.HANDLE]
         kernel.CloseHandle.restype = wintypes.BOOL
         self.kernel = kernel
-        name = "Local\\SagaLogSync-" + hashlib.sha256(str(directory).lower().encode()).hexdigest()[:16]
+        name = "Local\\RHWoWSync-" + hashlib.sha256(str(directory).lower().encode()).hexdigest()[:16]
         self.handle = kernel.CreateMutexW(None, False, name)
         if not self.handle:
             raise ctypes.WinError(ctypes.get_last_error())
         if ctypes.get_last_error() == 183:
             self.close()
-            raise SyncError("SagaLogSync is already running in the system tray")
+            raise SyncError("RH - WoW Forever Tools Sync is already running in the system tray")
 
     def close(self) -> None:
         if self.handle:
