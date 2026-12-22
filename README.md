@@ -37,6 +37,11 @@ Character data without a portal account ID is accepted only from the WoW
 account selected during pairing; explicitly conflicting account IDs are
 rejected. Uploads remain queued until the portal confirms the submitted
 character IDs and capture times.
+Character registration accepts either `id` or `characterId` from the portal;
+invalid, conflicting or ambiguous identifiers are rejected.
+Snapshot uploads use the portal's `requestId` and flat snapshot format. The
+request ID is stable when retrying the same queued records. Queue
+deduplication tracks snapshot content rather than only the session start.
 
 SagaLog imports are staged in its addon inbox, not written to SavedVariables.
 The client must be closed before the inbox is changed; each change preserves a

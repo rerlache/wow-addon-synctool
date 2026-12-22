@@ -245,12 +245,22 @@ def _extract_stats_object(stats_data: dict, stats_type: str, char_name: str) -> 
     # Optional fields with defaults
     stats["xpThisLevel"] = int(stats_data.get("xpThisLevel", 0))
     stats["startingLevel"] = int(stats_data.get("startingLevel", 1))
-    stats["xpPausedSeconds"] = int(stats_data.get("xpPausedSeconds", 0))
-    stats["goldPausedSeconds"] = int(stats_data.get("goldPausedSeconds", 0))
-    stats["xpIncomplete"] = bool(stats_data.get("xpIncomplete", False))
-    stats["goldSessionStopped"] = bool(stats_data.get("goldSessionStopped", False))
-    stats["startedAt"] = int(stats_data.get("startedAt", 0))
-    stats["goldStartedAt"] = int(stats_data.get("goldStartedAt", 0))
+    if stats_type == "session":
+        stats["xpPausedSeconds"] = int(stats_data.get("xpPausedSeconds", 0))
+        stats["goldPausedSeconds"] = int(stats_data.get("goldPausedSeconds", 0))
+        stats["xpIncomplete"] = bool(stats_data.get("xpIncomplete", False))
+        stats["goldSessionStopped"] = bool(stats_data.get("goldSessionStopped", False))
+        stats["startedAt"] = int(stats_data.get("startedAt", 0))
+        stats["goldStartedAt"] = int(stats_data.get("goldStartedAt", 0))
+        for field in ("endedAt", "xpPausedAt", "goldPausedAt"):
+            if field in stats_data:
+                stats[field] = int(stats_data[field])
+
+    for field in ("itemQualityValues", "itemHeldQualityCounts", "itemQualityCounts"):
+        if field in stats_data:
+            if not isinstance(stats_data[field], dict):
+                raise ValueError(f"[XP] {stats_type}: Invalid {field}")
+            stats[field] = {str(key): value for key, value in stats_data[field].items()}
     
     # Item holdings (max 500, with priceKnown support)
     if isinstance(stats_data.get("itemHoldings"), dict):
@@ -276,8 +286,10 @@ def _extract_stats_object(stats_data: dict, stats_type: str, char_name: str) -> 
             LOGGER.debug(f"[XP] {stats_type}: {len(holdings)} item holdings (max 500)")
     
     # Zones (max 501)
+    zones = {}
+    if "zones" in stats_data and not isinstance(stats_data["zones"], dict):
+        raise ValueError(f"[XP] {stats_type}: Invalid zones")
     if isinstance(stats_data.get("zones"), dict):
-        zones = {}
         for zone_key, zone_data in list(stats_data["zones"].items())[:501]:
             if isinstance(zone_data, dict):
                 zones[str(zone_key)] = {
@@ -290,10 +302,12 @@ def _extract_stats_object(stats_data: dict, stats_type: str, char_name: str) -> 
                     "itemValueCopper": int(zone_data.get("itemValueCopper", 0)),
                     "seconds": int(zone_data.get("seconds", 0)),
                 }
+                if "goldSeconds" in zone_data:
+                    zones[str(zone_key)]["goldSeconds"] = int(zone_data["goldSeconds"])
         
         if zones:
-            stats["zones"] = zones
             LOGGER.debug(f"[XP] {stats_type}: {len(zones)} zones (max 501)")
+    stats["zones"] = zones
     
     return stats
 

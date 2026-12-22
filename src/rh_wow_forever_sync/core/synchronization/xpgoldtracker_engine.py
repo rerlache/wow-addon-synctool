@@ -190,27 +190,19 @@ class XPGoldTrackerOutbox:
         """
         Generate a unique request ID for idempotent uploads.
         
-        Uses character GUID + startedAt time as basis for idempotency.
+        Uses character GUID and snapshot content, excluding capture time and local path.
         
         Args:
             character_guid: Character GUID
             snapshot: Snapshot data
         
         Returns:
-            str: Request ID (40 chars, hex)
+            str: Stable content identifier
         """
-        # Idempotency key: character + session start time
-        # This ensures the same session won't be uploaded twice
-        totals = snapshot.get("totals", {})
-        session = snapshot.get("session", {})
-        
-        # Use session startedAt if available, else totals startedAt
-        started_at = session.get("startedAt") or totals.get("startedAt") or 0
-        
-        key_data = f"{character_guid}:{started_at}".encode("utf-8")
-        request_id = hashlib.sha1(key_data).hexdigest()
-        
-        return request_id
+        content = {key: value for key, value in snapshot.items() if key not in {"capturedAt", "_lua_file"}}
+        key_data = json.dumps([character_guid, content], sort_keys=True, ensure_ascii=False,
+                              separators=(",", ":"), allow_nan=False).encode("utf-8")
+        return "v2:" + hashlib.sha256(key_data).hexdigest()
 
 
 class XPGoldTrackerSyncEngine:
@@ -355,15 +347,36 @@ class XPGoldTrackerSyncEngine:
             LOGGER.info(f"[XP] Character registration response: {resp_data}")
             
             # Phase 1d: Extract UUID mapping from response
-            if "characters" in resp_data:
-                for backend_char in resp_data["characters"]:
-                    guid = backend_char.get("guid")
-                    uuid = backend_char.get("characterId")
-                    if guid and uuid:
-                        result["uuid_mapping"][guid] = uuid
-                        LOGGER.info(f"[XP] UUID mapping: {guid} -> {uuid}")
-            else:
-                LOGGER.warning(f"[XP] Unexpected response format: {resp_data}")
+            if not isinstance(resp_data, dict) or not isinstance(resp_data.get("characters"), list):
+                raise ValueError("Invalid character registration response")
+            requested_guids = {char["guid"] for char in char_list}
+            mapping = {}
+            for backend_char in resp_data["characters"]:
+                if not isinstance(backend_char, dict):
+                    raise ValueError("Invalid character registration entry")
+                guid = backend_char.get("guid")
+                if not isinstance(guid, str) or guid not in requested_guids or guid in mapping:
+                    raise ValueError("Unexpected or duplicate character GUID in registration response")
+                ids = [backend_char[key] for key in ("id", "characterId") if key in backend_char]
+                if not ids:
+                    raise ValueError("Missing character UUID in registration response")
+                normalized = []
+                for value in ids:
+                    if not isinstance(value, str):
+                        raise ValueError("Invalid character UUID in registration response")
+                    try:
+                        canonical = str(uuid.UUID(value))
+                    except ValueError:
+                        raise ValueError("Invalid character UUID in registration response") from None
+                    if canonical != value.lower():
+                        raise ValueError("Invalid character UUID in registration response")
+                    normalized.append(canonical)
+                if len(set(normalized)) != 1:
+                    raise ValueError("Conflicting character UUIDs in registration response")
+                if normalized[0] in mapping.values():
+                    raise ValueError("Duplicate character UUID in registration response")
+                mapping[guid] = normalized[0]
+            result["uuid_mapping"] = mapping
             
             if not result["uuid_mapping"]:
                 msg = "Backend returned no character UUIDs"
@@ -484,11 +497,7 @@ class XPGoldTrackerSyncEngine:
             # Phase 2: Log snapshot details
             LOGGER.info(f"[XP] Snapshot: {char_name} (UUID={char_uuid}, GUID={char_guid}, schema=10, locale={locale}, capturedAt={captured_at})")
             
-            snapshots_to_upload.append({
-                "request_id": record["request_id"],
-                "characterId": char_uuid,  # Phase 2: Use characterId key per contract
-                "snapshot": snapshot,
-            })
+            snapshots_to_upload.append(snapshot)
             submitted_records.append(record)
 
         if not snapshots_to_upload:
@@ -497,7 +506,12 @@ class XPGoldTrackerSyncEngine:
             result["errors"].append(msg)
             return result
 
-        expected_receipts = {(entry["characterId"], entry["snapshot"]["capturedAt"])
+        ordered = sorted(zip(submitted_records, snapshots_to_upload), key=lambda item: item[0]["id"])
+        submitted_records = [record for record, _ in ordered]
+        snapshots_to_upload = [snapshot for _, snapshot in ordered]
+        request_name = json.dumps([record["id"] for record in submitted_records], separators=(",", ":"))
+        request_id = str(uuid.uuid5(uuid.NAMESPACE_URL, "RHWoWSync:XPGoldTracker:v1:" + request_name))
+        expected_receipts = {(entry["characterId"], entry["capturedAt"])
                              for entry in snapshots_to_upload}
         if len(expected_receipts) != len(snapshots_to_upload):
             msg = "Cannot upload snapshots with ambiguous character and capture time"
@@ -513,7 +527,8 @@ class XPGoldTrackerSyncEngine:
             
             LOGGER.info(f"[XP] POST {url}, uploading {len(snapshots_to_upload)} snapshots")
             with system_trust_session() as session:
-                response = session.post(url, json={"snapshots": snapshots_to_upload}, headers=headers, timeout=20)
+                response = session.post(url, json={"requestId": request_id, "snapshots": snapshots_to_upload},
+                                        headers=headers, timeout=20)
                 response.raise_for_status()
                 resp_data = response.json()
             LOGGER.info(f"[XP] Upload response: {resp_data}")
