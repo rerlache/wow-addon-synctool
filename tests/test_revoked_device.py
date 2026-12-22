@@ -24,8 +24,12 @@ class RevokedDeviceTest(unittest.TestCase):
         self.app.directory = self.directory
         self.app.config_path = self.directory / "config.json"
         self.app.config = {
-            "api": "https://example.test", "connection": "connection", "account": "account",
-            "device": DEVICE, "token": "dG9rZW4=", "saved": "missing.lua",
+            "api": "https://example.test",
+            "connection": "connection",
+            "account": "account",
+            "device": DEVICE,
+            "token": "dG9rZW4=",
+            "saved": "missing.lua",
         }
         self.app.config_path.write_text(json.dumps(self.app.config), encoding="utf-8")
         self.app.needs_pairing = False
@@ -34,8 +38,11 @@ class RevokedDeviceTest(unittest.TestCase):
 
     def test_revocation_is_detected_before_local_file_validation(self):
         revoked = ApiError(401, "DEVICE_REVOKED", {})
-        with (patch.object(tray, "protect", return_value=b"token"),
-              patch.object(tray, "Api") as api, patch.object(tray, "Store") as store):
+        with (
+            patch.object(tray, "protect", return_value=b"token"),
+            patch.object(tray, "Api") as api,
+            patch.object(tray, "Store") as store,
+        ):
             api.return_value.call.side_effect = revoked
             self.app.run()
         self.assertEqual(self.app.events.get()[0], "device-revoked")
@@ -44,8 +51,11 @@ class RevokedDeviceTest(unittest.TestCase):
         store.assert_not_called()
 
     def test_other_errors_never_trigger_repairing(self):
-        for error in (ApiError(401, "DEVICE_UNAUTHORIZED", {}),
-                      ApiError(403, "ADDON_DISABLED", {}), SyncError("offline")):
+        for error in (
+            ApiError(401, "DEVICE_UNAUTHORIZED", {}),
+            ApiError(403, "ADDON_DISABLED", {}),
+            SyncError("offline"),
+        ):
             with self.subTest(error=error):
                 api = MagicMock()
                 api.call.side_effect = error
@@ -61,11 +71,15 @@ class RevokedDeviceTest(unittest.TestCase):
         self.app.config["saved"] = str(saved)
         self.app.config["toc"] = str(inbox.parent.parent / "SagaLog.toc")
         self.app.config["inbox"] = str(inbox)
-        with (patch.object(tray, "protect", return_value=b"token"),
-              patch.object(tray, "Api"), patch.object(tray, "Store") as store,
-              patch.object(tray, "Engine") as engine,
-              patch.object(tray, "validate_addon_folder",
-                           return_value={"sagalog": (saved, Path(self.app.config["toc"]), inbox)})):
+        with (
+            patch.object(tray, "protect", return_value=b"token"),
+            patch.object(tray, "Api"),
+            patch.object(tray, "Store") as store,
+            patch.object(tray, "Engine") as engine,
+            patch.object(
+                tray, "validate_addon_folder", return_value={"sagalog": (saved, Path(self.app.config["toc"]), inbox)}
+            ),
+        ):
             engine.return_value.cycle.side_effect = ApiError(401, "DEVICE_REVOKED", {})
             self.app.run()
         store.return_value.close.assert_called_once()
@@ -90,10 +104,13 @@ class RevokedDeviceTest(unittest.TestCase):
     def test_revoked_config_opens_setup_instead_of_status_view(self):
         self.app.root, self.app.window, self.app.status = MagicMock(), None, MagicMock()
         self.app.needs_pairing = True
-        with (patch.object(tray, "tk") as tk, patch.object(tray, "ttk") as ttk,
-              patch.object(tray, "_get_window_icon_path"),
-              patch.object(tray.Image, "open", side_effect=OSError("test")),
-              patch.object(tray, "fetch_available_addons", return_value=[])):
+        with (
+            patch.object(tray, "tk") as tk,
+            patch.object(tray, "ttk") as ttk,
+            patch.object(tray, "_get_window_icon_path"),
+            patch.object(tray.Image, "open", side_effect=OSError("test")),
+            patch.object(tray, "fetch_available_addons", return_value=[]),
+        ):
             self.app.show()
         ttk.Combobox.assert_called_once()
         tk.Text.assert_not_called()

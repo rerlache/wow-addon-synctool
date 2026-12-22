@@ -45,7 +45,9 @@ def configure_logging(directory: Path, options: dict) -> logging.Logger:
         max_bytes = int(options.get("max_size_mb", 10)) * 1024 * 1024
         backup_count = int(options.get("backup_count", 5)) if options.get("rotation_enabled", True) else 0
         handler = logging.handlers.RotatingFileHandler(
-            directory / "sync.log", maxBytes=max_bytes, backupCount=backup_count,
+            directory / "sync.log",
+            maxBytes=max_bytes,
+            backupCount=backup_count,
             encoding="utf-8",
         )
         handler._rhwowsync_managed = True
@@ -62,4 +64,5 @@ def open_log_folder(directory: Path) -> None:
 
 def os_startfile(directory: Path) -> None:
     import os
+
     os.startfile(directory)

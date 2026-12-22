@@ -4,20 +4,32 @@ from copy import deepcopy
 
 DEFAULTS = {
     "general": {
-        "start_minimized": True, "minimize_to_tray": True,
-        "start_with_windows": False, "show_notifications": True,
+        "start_minimized": True,
+        "minimize_to_tray": True,
+        "start_with_windows": False,
+        "show_notifications": True,
     },
     "updates": {
-        "auto_check": True, "beta_access": False, "auto_download": False,
+        "auto_check": True,
+        "beta_access": False,
+        "auto_download": False,
         "skipped_version": None,
     },
     "logging": {
-        "enabled": True, "level": "INFO", "max_size_mb": 10, "backup_count": 5,
-        "detailed_sync_logging": False, "rotation_enabled": True,
+        "enabled": True,
+        "level": "INFO",
+        "max_size_mb": 10,
+        "backup_count": 5,
+        "detailed_sync_logging": False,
+        "rotation_enabled": True,
     },
     "game_launcher": {
-        "auto_launch": False, "prevent_duplicates": True, "minimize_after_launch": False,
-        "launch_delay_seconds": 0, "launch_method": "direct", "manual_executable_path": None,
+        "auto_launch": False,
+        "prevent_duplicates": True,
+        "minimize_after_launch": False,
+        "launch_delay_seconds": 0,
+        "launch_method": "direct",
+        "manual_executable_path": None,
         "battlenet_path": None,
     },
 }

@@ -12,8 +12,11 @@ class LaunchError(ValueError):
 
 def forever_folder(config: dict) -> Path:
     addons = config.get("addons")
-    saved = next((item.get("saved") for item in addons.values() if isinstance(item, dict) and item.get("saved")),
-                 None) if isinstance(addons, dict) else config.get("saved")
+    saved = (
+        next((item.get("saved") for item in addons.values() if isinstance(item, dict) and item.get("saved")), None)
+        if isinstance(addons, dict)
+        else config.get("saved")
+    )
     if not isinstance(saved, str) or not saved:
         raise LaunchError("No configured WoW installation was found")
     path = Path(saved).resolve()
@@ -41,7 +44,10 @@ def game_running(executable: Path) -> bool:
     try:
         result = subprocess.run(
             ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command],
-            capture_output=True, text=True, timeout=15, check=True,
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=True,
             creationflags=subprocess.CREATE_NO_WINDOW,
         )
         paths = json.loads(result.stdout)
@@ -61,8 +67,10 @@ def find_battlenet(manual: str | None = None) -> Path:
             for view in (winreg.KEY_WOW64_32KEY, winreg.KEY_WOW64_64KEY):
                 try:
                     with winreg.OpenKey(
-                        hive, r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\Battle.net.exe",
-                        0, winreg.KEY_READ | view,
+                        hive,
+                        r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\Battle.net.exe",
+                        0,
+                        winreg.KEY_READ | view,
                     ) as key:
                         value, _ = winreg.QueryValueEx(key, None)
                         candidates.append(Path(value.strip('"')))

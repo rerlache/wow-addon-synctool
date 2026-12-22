@@ -24,7 +24,7 @@ class AddonAdapter(ABC):
     def validate_forever_folder(self, forever_folder: Path) -> dict:
         """
         Validate the _forever_ folder structure for this addon.
-        
+
         Returns:
             dict: Contains 'toc', 'saved', 'inbox' paths
         """

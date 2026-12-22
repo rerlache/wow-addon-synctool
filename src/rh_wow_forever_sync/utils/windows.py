@@ -24,14 +24,36 @@ def protect(data: bytes, decrypt: bool = False) -> bytes:
     source, target = Blob(len(data), buffer), Blob()
     if decrypt:
         function = crypt.CryptUnprotectData
-        function.argtypes = [ctypes.POINTER(Blob), ctypes.c_void_p, ctypes.c_void_p,
-                             ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(Blob)]
+        function.argtypes = [
+            ctypes.POINTER(Blob),
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            wintypes.DWORD,
+            ctypes.POINTER(Blob),
+        ]
         args = (ctypes.byref(source), None, None, None, None, 1, ctypes.byref(target))
     else:
         function = crypt.CryptProtectData
-        function.argtypes = [ctypes.POINTER(Blob), wintypes.LPCWSTR, ctypes.c_void_p,
-                             ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(Blob)]
-        args = (ctypes.byref(source), "RH - WoW Forever Tools Sync device token", None, None, None, 1, ctypes.byref(target))
+        function.argtypes = [
+            ctypes.POINTER(Blob),
+            wintypes.LPCWSTR,
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            wintypes.DWORD,
+            ctypes.POINTER(Blob),
+        ]
+        args = (
+            ctypes.byref(source),
+            "RH - WoW Forever Tools Sync device token",
+            None,
+            None,
+            None,
+            1,
+            ctypes.byref(target),
+        )
     function.restype = wintypes.BOOL
     if not function(*args):
         raise ctypes.WinError(ctypes.get_last_error())

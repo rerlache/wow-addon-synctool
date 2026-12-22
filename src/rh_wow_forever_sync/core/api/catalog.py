@@ -2,8 +2,7 @@
 """Addon catalog management - fetch and validate available addons from backend."""
 
 import logging
-from typing import Dict, List, Optional
-from pathlib import Path
+from typing import Dict, Optional
 
 from .http import system_trust_session
 
@@ -16,7 +15,7 @@ class AddonCatalog:
     def __init__(self, api_client, addon_registry):
         """
         Initialize addon catalog.
-        
+
         Args:
             api_client: API client for backend communication (used to get base URL and auth)
             addon_registry: Addon registry instance
@@ -29,18 +28,18 @@ class AddonCatalog:
     def fetch_catalog(self) -> Dict[str, any]:
         """
         Fetch addon catalog from backend using direct HTTP call.
-        
+
         Returns:
             dict: Catalog data with addon entries
-        
+
         Raises:
             Exception: If catalog fetch fails
         """
         try:
             # Build URL from API base and /addons endpoint
-            base_url = self.api_client.base.rstrip('/')
+            base_url = self.api_client.base.rstrip("/")
             url = f"{base_url}/addons"
-            
+
             with system_trust_session() as session:
                 response = session.get(url, timeout=20)
                 response.raise_for_status()
@@ -54,10 +53,10 @@ class AddonCatalog:
     def validate_supported_addons(self) -> Dict[str, str]:
         """
         Validate which addons are supported locally (have matching adapters).
-        
+
         Returns:
             dict: addon_id -> addon info for supported addons
-        
+
         Flow:
         1. Fetch catalog from backend
         2. For each addon in catalog:
@@ -75,16 +74,15 @@ class AddonCatalog:
             # Use slug as the addon identifier (matches local addon IDs like "sagalog", "xpgoldtracker")
             addon_id = addon.get("slug")
             addon_name = addon.get("name", addon_id)
-            
+
             # Extract version from new API structure
             sync_info = addon.get("sync", {})
-            is_supported = sync_info.get("supported", False)
             version = sync_info.get("protocolVersion")
-            
+
             # Fallback to old structure if new structure not found
             if version is None and "sync_protocol_version" in addon:
                 version = addon.get("sync_protocol_version")
-            
+
             if not addon_id or version is None:
                 LOGGER.debug(f"Addon in catalog missing slug or version: {addon}")
                 continue
@@ -109,37 +107,37 @@ class AddonCatalog:
     def get_supported_addon(self, addon_id: str) -> Optional[Dict[str, any]]:
         """
         Get supported addon info by ID.
-        
+
         Args:
             addon_id: Addon identifier
-        
+
         Returns:
             dict: Addon info or None if not supported
         """
         if not self._supported_addons:
             self.validate_supported_addons()
-        
+
         return self._supported_addons.get(addon_id)
 
     def get_all_supported(self) -> Dict[str, Dict[str, any]]:
         """
         Get all supported addons.
-        
+
         Returns:
             dict: addon_id -> addon info mapping
         """
         if not self._supported_addons:
             self.validate_supported_addons()
-        
+
         return self._supported_addons
 
     def is_addon_enabled(self, addon_id: str) -> bool:
         """
         Check if addon is enabled for sync.
-        
+
         Args:
             addon_id: Addon identifier
-        
+
         Returns:
             bool: True if addon is supported and enabled
         """
@@ -149,17 +147,17 @@ class AddonCatalog:
     def enable_addon(self, addon_id: str) -> bool:
         """
         Enable addon for sync.
-        
+
         Args:
             addon_id: Addon identifier
-        
+
         Returns:
             bool: True if enabled successfully
         """
         if addon_id not in self._supported_addons:
             LOGGER.warning(f"Cannot enable unsupported addon: {addon_id}")
             return False
-        
+
         self._supported_addons[addon_id]["enabled"] = True
         LOGGER.info(f"Enabled addon: {addon_id}")
         return True
@@ -167,17 +165,17 @@ class AddonCatalog:
     def disable_addon(self, addon_id: str) -> bool:
         """
         Disable addon for sync.
-        
+
         Args:
             addon_id: Addon identifier
-        
+
         Returns:
             bool: True if disabled successfully
         """
         if addon_id not in self._supported_addons:
             LOGGER.warning(f"Cannot disable unsupported addon: {addon_id}")
             return False
-        
+
         self._supported_addons[addon_id]["enabled"] = False
         LOGGER.info(f"Disabled addon: {addon_id}")
         return True

@@ -2,6 +2,7 @@
 """Addon registry for available addons."""
 
 from typing import Dict
+
 from .base import AddonAdapter
 
 # Registry of available addons

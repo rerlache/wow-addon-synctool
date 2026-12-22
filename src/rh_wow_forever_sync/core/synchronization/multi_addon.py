@@ -2,13 +2,13 @@
 """Multi-addon synchronization orchestrator."""
 
 import logging
-from typing import Dict, List, Any, Optional
 from pathlib import Path
+from typing import Any, Dict
 
 from ... import addons
-from .xpgoldtracker_engine import XPGoldTrackerOutbox, XPGoldTrackerSyncEngine
-from ..api.catalog import AddonCatalog
 from ...utils.i18n import t
+from ..api.catalog import AddonCatalog
+from .xpgoldtracker_engine import XPGoldTrackerOutbox, XPGoldTrackerSyncEngine
 
 LOGGER = logging.getLogger("RHWoWSync")
 
@@ -19,22 +19,22 @@ class MultiAddonSyncOrchestrator:
     def __init__(self, api_client, db_path: Path):
         """
         Initialize multi-addon sync orchestrator.
-        
+
         Args:
             api_client: API client for backend communication
             db_path: Path to local database directory
         """
         self.api_client = api_client
         self.db_path = db_path.resolve()
-        
+
         # Initialize addon-specific components
         self.catalog = AddonCatalog(api_client, addons)
         self.xp_outbox = XPGoldTrackerOutbox(db_path / "xp_outbox.db")
         self.xp_engine = XPGoldTrackerSyncEngine(api_client, self.xp_outbox)
-        
+
         # Initialize supported addons dict (will be populated on first sync)
         self._supported_addons = {}
-        
+
         self._addon_engines = {
             "xpgoldtracker": self.xp_engine,
         }
@@ -42,7 +42,7 @@ class MultiAddonSyncOrchestrator:
     def initialize(self) -> Dict[str, Any]:
         """
         Initialize sync orchestrator (fetch catalog, validate addons).
-        
+
         Returns:
             dict: Initialization status
         """
@@ -56,10 +56,10 @@ class MultiAddonSyncOrchestrator:
         try:
             LOGGER.info("Fetching addon catalog...")
             self.catalog.fetch_catalog()
-            
+
             LOGGER.info("Validating supported addons...")
             self._supported_addons = self.catalog.validate_supported_addons()
-            
+
             if not self._supported_addons:
                 result["errors"].append(t("err_no_supported_addons"))
                 result["success"] = False
@@ -76,23 +76,29 @@ class MultiAddonSyncOrchestrator:
 
         return result
 
-    def sync(self, connection_id: str, forever_folder: Path, account_id: str = None, language: str = "en",
-             wow_account: str | None = None) -> Dict[str, Any]:
+    def sync(
+        self,
+        connection_id: str,
+        forever_folder: Path,
+        account_id: str = None,
+        language: str = "en",
+        wow_account: str | None = None,
+    ) -> Dict[str, Any]:
         """
         Synchronize all supported addons.
-        
+
         Flow:
         1. For each enabled addon:
            a. Extract characters from addon SavedVariables
            b. Call addon-specific sync engine
         2. Aggregate results
-        
+
         Args:
             connection_id: Connection ID for this device
             forever_folder: Path to _forever_ folder
             account_id: Account ID to filter characters (optional)
             language: Language/locale for addon data
-        
+
         Returns:
             dict: Aggregated sync result
         """
@@ -107,19 +113,28 @@ class MultiAddonSyncOrchestrator:
             "language": language,
         }
 
-        LOGGER.info(f"[SYNC] Starting multi-addon sync: connection_id={connection_id}, account_id={account_id}, language={language}")
+        LOGGER.info(
+            "[SYNC] Starting multi-addon sync: connection_id=%s, account_id=%s, language=%s",
+            connection_id,
+            account_id,
+            language,
+        )
 
         # Initialize catalog on first sync if not already done
         if not self._supported_addons:
             try:
                 init_result = self.initialize()
                 if not init_result.get("success", False):
-                    LOGGER.error("[XP] stage=catalog outcome=failed; XPGoldTracker sync did not start; see catalog error above")
+                    LOGGER.error(
+                        "[XP] stage=catalog outcome=failed; XPGoldTracker sync did not start; see catalog error above"
+                    )
                     result["errors"].extend(init_result.get("errors", []))
                     return result
             except Exception as e:
-                LOGGER.error("[XP] stage=catalog outcome=failed exception_type=%s; XPGoldTracker sync did not start",
-                             type(e).__name__)
+                LOGGER.error(
+                    "[XP] stage=catalog outcome=failed exception_type=%s; XPGoldTracker sync did not start",
+                    type(e).__name__,
+                )
                 result["errors"].append(f"Failed to initialize catalog: {str(e)}")
                 LOGGER.error(f"[SYNC] Catalog initialization failed: {e}")
                 return result
@@ -138,14 +153,9 @@ class MultiAddonSyncOrchestrator:
 
             try:
                 addon_result = self._sync_addon(
-                    addon_id, 
-                    connection_id, 
-                    forever_folder,
-                    account_id,
-                    language,
-                    wow_account
+                    addon_id, connection_id, forever_folder, account_id, language, wow_account
                 )
-                
+
                 result["addons"][addon_id] = addon_result
                 result["total"] += addon_result.get("uploaded", 0) + addon_result.get("failed", 0)
                 result["uploaded"] += addon_result.get("uploaded", 0)
@@ -168,23 +178,30 @@ class MultiAddonSyncOrchestrator:
         LOGGER.info(f"[SYNC] Multi-addon sync completed: {result['uploaded']} uploaded, {result['failed']} failed")
         return result
 
-    def _sync_addon(self, addon_id: str, connection_id: str, forever_folder: Path, account_id: str = None,
-                    language: str = "en", wow_account: str | None = None) -> Dict[str, Any]:
+    def _sync_addon(
+        self,
+        addon_id: str,
+        connection_id: str,
+        forever_folder: Path,
+        account_id: str = None,
+        language: str = "en",
+        wow_account: str | None = None,
+    ) -> Dict[str, Any]:
         """
         Synchronize a single addon.
-        
+
         Args:
             addon_id: Addon identifier
             connection_id: Connection ID for this device
             forever_folder: Path to _forever_ folder
             account_id: Account ID to filter characters (optional)
             language: Language/locale for addon data
-        
+
         Returns:
             dict: Addon-specific sync result
         """
         LOGGER.info(f"[SYNC] Syncing addon: {addon_id}, account_id={account_id}")
-        
+
         # Get addon adapter
         adapter = addons.registry.get(addon_id)
         if not adapter:
@@ -219,16 +236,17 @@ class MultiAddonSyncOrchestrator:
             }
 
         # Call addon-specific sync engine
-        return self.xp_engine.sync(connection_id, characters, account_id, language,
-                                   source_account_verified=wow_account is not None)
+        return self.xp_engine.sync(
+            connection_id, characters, account_id, language, source_account_verified=wow_account is not None
+        )
 
     def get_addon_status(self, addon_id: str) -> Dict[str, Any]:
         """
         Get current status of an addon.
-        
+
         Args:
             addon_id: Addon identifier
-        
+
         Returns:
             dict: Addon status
         """

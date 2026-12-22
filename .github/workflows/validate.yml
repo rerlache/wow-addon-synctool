@@ -41,12 +41,11 @@ jobs:
         run: |
           python -m ruff check scripts\release_metadata.py tests\test_release_metadata.py
           if ($LASTEXITCODE -ne 0) { throw 'Release Python lint failed' }
-      - name: Report existing Ruff baseline
+      - name: Lint Python source and tests
         run: |
           python -m ruff check src tests --statistics
           if ($LASTEXITCODE -ne 0) {
-            Write-Warning 'Existing Ruff violations remain; see the lint output.'
-            'Existing Ruff violations: see the lint step output.' >> $env:GITHUB_STEP_SUMMARY
+            throw 'Ruff lint failed'
           }
       - name: Build Windows EXE
         run: |

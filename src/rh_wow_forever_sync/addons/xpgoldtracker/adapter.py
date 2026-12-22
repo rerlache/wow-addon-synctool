@@ -4,10 +4,10 @@
 import logging
 from pathlib import Path
 
-from ..base import AddonAdapter
 from ...core.wow.accounts import select_wow_account
-from .manifest import ADDON_NAME, ADDON_ID, DISPLAY_NAME, DESCRIPTION
-from .reader import LuaDataError, read_xp_saved, read_character_saved, extract_xp_snapshot
+from ..base import AddonAdapter
+from .manifest import ADDON_ID, ADDON_NAME, DISPLAY_NAME
+from .reader import LuaDataError, extract_xp_snapshot, read_character_saved, read_xp_saved
 
 LOGGER = logging.getLogger("RHWoWSync")
 
@@ -25,34 +25,35 @@ class XPGoldTrackerAdapter(AddonAdapter):
         """Return the human-readable addon name."""
         return DISPLAY_NAME
 
-    def validate_forever_folder(self, forever_folder: Path, addon_name: str = None,
-                                wow_account: str | None = None) -> dict:
+    def validate_forever_folder(
+        self, forever_folder: Path, addon_name: str = None, wow_account: str | None = None
+    ) -> dict:
         """
         Validate the _forever_ folder structure for XPGoldTracker.
-        
+
         Expected structure:
             _forever_/
             └── WTF/Account/<Account>/SavedVariables/XPGoldTracker.lua
-        
+
         Note: XPGoldTracker stores account-wide data (not per-character).
 
         Args:
             forever_folder: Path to the _forever_ folder
             addon_name: Exact addon name from catalog (e.g., 'XPGoldTracker')
-        
+
         Returns:
             dict: Contains list of characters with their saved file paths
         """
         forever_folder = forever_folder.resolve(strict=True)
-        
+
         if not forever_folder.is_dir() or forever_folder.name != "_forever_":
             raise ValueError("Select the '_forever_' folder")
-        
+
         # Find SavedVariables folder
         wtf_path = forever_folder / "WTF" / "Account"
         if not wtf_path.exists():
             raise FileNotFoundError("WTF\\Account folder not found in _forever_")
-        
+
         # Use addon_name from catalog if provided, fallback to ADDON_NAME
         expected_filename = addon_name or ADDON_NAME
         expected_filename_lower = expected_filename.lower()
@@ -61,8 +62,9 @@ class XPGoldTrackerAdapter(AddonAdapter):
         xp_lua_files = []
         character_files = []
         accounts = set()
-        account_paths = ([select_wow_account(forever_folder, wow_account)]
-                         if wow_account is not None else wtf_path.glob("*"))
+        account_paths = (
+            [select_wow_account(forever_folder, wow_account)] if wow_account is not None else wtf_path.glob("*")
+        )
         for account_path in account_paths:
             if account_path.is_dir():
                 saved_vars_path = account_path / "SavedVariables"
@@ -88,7 +90,7 @@ class XPGoldTrackerAdapter(AddonAdapter):
             raise FileNotFoundError(f"{expected_filename}.lua not found in account or character SavedVariables")
         if len(accounts) != 1 or len(xp_lua_files) > 1:
             raise LuaDataError("Multiple XPGoldTracker accounts found; refusing ambiguous synchronization")
-        
+
         return {
             "xp_lua_files": xp_lua_files,
             "character_files": character_files,
@@ -98,25 +100,26 @@ class XPGoldTrackerAdapter(AddonAdapter):
     def read_saved_variables(self, lua_file: Path) -> dict:
         """
         Read XPGoldTracker SavedVariables from Lua file.
-        
+
         Args:
             lua_file: Path to XPGoldTracker.lua file
-        
+
         Returns:
             dict: Parsed account-wide SavedVariables data
         """
         return read_xp_saved(lua_file)
 
-    def extract_characters(self, forever_folder: Path, addon_name: str = None, language: str = "en",
-                           wow_account: str | None = None) -> list:
+    def extract_characters(
+        self, forever_folder: Path, addon_name: str = None, language: str = "en", wow_account: str | None = None
+    ) -> list:
         """
         Extract all characters with XPGoldTracker data from the _forever_ folder.
-        
+
         Args:
             forever_folder: Path to the _forever_ folder
             addon_name: Name of the addon from catalog (e.g., 'XPGoldTracker')
             language: Language/locale from config (e.g., 'en', 'de')
-        
+
         Returns:
             list: Snapshots of characters with source identity and file path
         """
@@ -124,9 +127,12 @@ class XPGoldTrackerAdapter(AddonAdapter):
         seen_guids = set()
         validation = self.validate_forever_folder(forever_folder, addon_name, wow_account)
         xp_lua_files = validation["xp_lua_files"]
-        LOGGER.info("[XP] SavedVariables sources: account_files=%d character_files=%d",
-                    len(xp_lua_files), len(validation["character_files"]))
-        
+        LOGGER.info(
+            "[XP] SavedVariables sources: account_files=%d character_files=%d",
+            len(xp_lua_files),
+            len(validation["character_files"]),
+        )
+
         sources = []
         for lua_file in xp_lua_files:
             data = self.read_saved_variables(lua_file)
@@ -147,8 +153,11 @@ class XPGoldTrackerAdapter(AddonAdapter):
             identity = character.get("character")
             if not isinstance(identity, dict):
                 raise LuaDataError("XPGoldTracker character has no identity")
-            if (("guid" in character and character["guid"] != guid) or identity.get("identityConflict")
-                    or identity.get("guid") != guid):
+            if (
+                ("guid" in character and character["guid"] != guid)
+                or identity.get("identityConflict")
+                or identity.get("guid") != guid
+            ):
                 raise LuaDataError("Conflicting XPGoldTracker character GUID")
 
             snapshot = extract_xp_snapshot(character, language=language)
@@ -157,13 +166,13 @@ class XPGoldTrackerAdapter(AddonAdapter):
             snapshot["character"] = identity.copy()
             snapshot["_lua_file"] = str(lua_file)
             characters.append(snapshot)
-        
+
         return characters
 
     def sync(self, **kwargs) -> None:
         """
         XPGoldTracker sync implementation.
-        
+
         Note: XPGoldTracker uses device-to-server sync only (no inbox/bidirectional).
         Actual upload is handled by the engine using the extracted snapshots.
         """

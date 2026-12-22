@@ -21,21 +21,28 @@ class AddonSafetyTest(unittest.TestCase):
 
     def test_sagalog_and_optional_core_are_read_independently(self):
         saga = self.saved / "SagaLog.lua"
-        saga.write_text('SagaLogDB = { schemaVersion = 3, chars = {} }', encoding="utf-8")
+        saga.write_text("SagaLogDB = { schemaVersion = 3, chars = {} }", encoding="utf-8")
         self.assertEqual(read_saved(saga)["schemaVersion"], 3)
         adapter = RHToolsCoreAdapter()
         with self.assertRaises(FileNotFoundError):
             adapter.validate_forever_folder(self.root)
         core = self.saved / "RHToolsCore.lua"
-        core.write_text('''RHToolsDB = { schemaVersion = 1, registeredAddons = {},
-            syncMetadata = { SagaLog = { version = 1 } }, settings = {} }''', encoding="utf-8")
-        self.assertEqual(adapter.read_saved_variables(adapter.validate_forever_folder(self.root)["saved"])
-                         ["syncMetadata"]["SagaLog"]["version"], 1)
+        core.write_text(
+            """RHToolsDB = { schemaVersion = 1, registeredAddons = {},
+            syncMetadata = { SagaLog = { version = 1 } }, settings = {} }""",
+            encoding="utf-8",
+        )
+        self.assertEqual(
+            adapter.read_saved_variables(adapter.validate_forever_folder(self.root)["saved"])["syncMetadata"][
+                "SagaLog"
+            ]["version"],
+            1,
+        )
         self.assertEqual(read_saved(saga)["schemaVersion"], 3)
 
     def test_core_rejects_unknown_version(self):
         core = self.saved / "RHToolsCore.lua"
-        core.write_text('RHToolsDB = { schemaVersion = 2 }', encoding="utf-8")
+        core.write_text("RHToolsDB = { schemaVersion = 2 }", encoding="utf-8")
         with self.assertRaises(LuaDataError):
             RHToolsCoreAdapter().read_saved_variables(core)
 
@@ -58,14 +65,16 @@ class AddonSafetyTest(unittest.TestCase):
     def test_running_client_and_interrupted_write_preserve_original(self):
         inbox = self.root / "SyncInbox.lua"
         inbox.write_bytes(b"old")
-        with patch("rh_wow_forever_sync.core.synchronization.engine.require_wow_stopped",
-                   side_effect=SyncError("WoW running")):
+        with patch(
+            "rh_wow_forever_sync.core.synchronization.engine.require_wow_stopped", side_effect=SyncError("WoW running")
+        ):
             with self.assertRaises(SyncError):
                 write_addon_inbox(inbox, "new")
         self.assertEqual(inbox.read_bytes(), b"old")
-        with (patch("rh_wow_forever_sync.core.synchronization.engine.require_wow_stopped"),
-              patch("rh_wow_forever_sync.core.synchronization.engine.atomic_write",
-                    side_effect=OSError("interrupted"))):
+        with (
+            patch("rh_wow_forever_sync.core.synchronization.engine.require_wow_stopped"),
+            patch("rh_wow_forever_sync.core.synchronization.engine.atomic_write", side_effect=OSError("interrupted")),
+        ):
             with self.assertRaises(OSError):
                 write_addon_inbox(inbox, "new")
         self.assertEqual(inbox.read_bytes(), b"old")

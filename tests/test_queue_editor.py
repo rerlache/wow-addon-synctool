@@ -5,8 +5,8 @@ import sys
 import tempfile
 import tkinter as tk
 import unittest
-from pathlib import Path
 from contextlib import closing
+from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
@@ -31,26 +31,38 @@ class QueueEditorTest(unittest.TestCase):
         self.binding = {"device": DEVICE}
         store = Store(self.root / "queue.sqlite3", self.binding)
         store.state["outbox"] = {
-            "requestId": REQUEST, "taskId": TASK, "baseRevision": 3, "deleted": False,
+            "requestId": REQUEST,
+            "taskId": TASK,
+            "baseRevision": 3,
+            "deleted": False,
             "task": {
-                "characterId": CHARACTER, "type": "item", "text": "test", "details": "",
-                "tags": ["test", ""], "payload": {"id": 1, "count": 2}, "location": "active",
-                "done": False, "completedAt": None,
+                "characterId": CHARACTER,
+                "type": "item",
+                "text": "test",
+                "details": "",
+                "tags": ["test", ""],
+                "payload": {"id": 1, "count": 2},
+                "location": "active",
+                "done": False,
+                "completedAt": None,
             },
         }
         store.save()
         store.close()
         self.xp = XPGoldTrackerOutbox(self.root / "xp_outbox.db")
         self.snapshot = {
-            "character": {"guid": "Player-TEST", "name": "Test"}, "_lua_file": "source.lua",
-            "schemaVersion": 10, "capturedAt": 1700000000, "locale": "deDE",
-            "totals": {}, "session": {},
+            "character": {"guid": "Player-TEST", "name": "Test"},
+            "_lua_file": "source.lua",
+            "schemaVersion": 10,
+            "capturedAt": 1700000000,
+            "locale": "deDE",
+            "totals": {},
+            "session": {},
         }
         self.xp_id = self.xp.add_snapshot("Player-TEST", "Test", self.snapshot, CHARACTER)
 
     def entry(self, addon):
-        return next(e for e in list_entries(self.root, self.binding)
-                    if e.addon == addon and e.status == "pending")
+        return next(e for e in list_entries(self.root, self.binding) if e.addon == addon and e.status == "pending")
 
     def test_saga_edit_archives_original_and_rotates_request_id(self):
         entry = self.entry("SagaLog")
@@ -66,8 +78,7 @@ class QueueEditorTest(unittest.TestCase):
         with closing(sqlite3.connect(backup)) as db:
             original = json.loads(db.execute("SELECT body FROM state").fetchone()[0])
         self.assertEqual(original["outbox"]["requestId"], REQUEST)
-        self.assertTrue(any(e.status == "archived" and not e.editable
-                            for e in list_entries(self.root, self.binding)))
+        self.assertTrue(any(e.status == "archived" and not e.editable for e in list_entries(self.root, self.binding)))
 
     def test_xp_edit_archives_original_and_creates_new_snapshot(self):
         entry = self.entry("XPGoldTracker")
@@ -93,8 +104,12 @@ class QueueEditorTest(unittest.TestCase):
 
     def test_invalid_or_duplicate_json_never_changes_queue(self):
         entry = self.entry("SagaLog")
-        for source in ('{"x": 1, "x": 2}', json.dumps(entry.payload), '{"x": NaN}',
-                       json.dumps(dict(entry.payload, tags=[""]))):
+        for source in (
+            '{"x": 1, "x": 2}',
+            json.dumps(entry.payload),
+            '{"x": NaN}',
+            json.dumps(dict(entry.payload, tags=[""])),
+        ):
             with self.subTest(source=source):
                 with self.assertRaises(SyncError):
                     save_edit(self.root, self.binding, entry, source)
@@ -138,8 +153,10 @@ class QueueEditorTest(unittest.TestCase):
         payload["tags"] = ["test"]
         dialog.editor.delete("1.0", "end")
         dialog.editor.insert("1.0", json.dumps(payload))
-        with (patch("rh_wow_forever_sync.ui.queue_dialog.messagebox.askyesno", return_value=True),
-              patch("rh_wow_forever_sync.ui.queue_dialog.messagebox.showinfo") as info):
+        with (
+            patch("rh_wow_forever_sync.ui.queue_dialog.messagebox.askyesno", return_value=True),
+            patch("rh_wow_forever_sync.ui.queue_dialog.messagebox.showinfo") as info,
+        ):
             dialog.save()
         info.assert_called_once()
         self.assertEqual(self.entry("SagaLog").payload["tags"], ["test"])

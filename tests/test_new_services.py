@@ -14,7 +14,10 @@ def release(tag, data=b"executable"):
     base = f"https://github.com/{updater.REPOSITORY}/releases/download/{tag}"
     checksum = f"{hashlib.sha256(data).hexdigest()}  RHWoWSync.exe\n".encode()
     return {
-        "tag_name": tag, "draft": False, "prerelease": "-" in tag, "body": "Notes",
+        "tag_name": tag,
+        "draft": False,
+        "prerelease": "-" in tag,
+        "body": "Notes",
         "assets": [
             {"name": "RHWoWSync.exe", "size": len(data), "browser_download_url": f"{base}/RHWoWSync.exe"},
             {"name": "SHA256SUMS.txt", "size": len(checksum), "browser_download_url": f"{base}/SHA256SUMS.txt"},
@@ -103,8 +106,10 @@ def test_game_detection_and_direct_launch(tmp_path):
     exe.write_bytes(b"test")
     config = {"saved": str(saved)}
     options = settings.load_settings(config)["game_launcher"]
-    with (patch.object(game_launcher, "game_running", return_value=False),
-          patch.object(game_launcher.subprocess, "Popen") as popen):
+    with (
+        patch.object(game_launcher, "game_running", return_value=False),
+        patch.object(game_launcher.subprocess, "Popen") as popen,
+    ):
         game_launcher.launch(config, options)
     popen.assert_called_once_with([str(exe.resolve())], cwd=str(folder.resolve()), shell=False)
 
@@ -114,8 +119,11 @@ def test_game_launch_fails_closed_when_detection_fails(tmp_path):
     exe.write_bytes(b"test")
     options = settings.load_settings({})["game_launcher"]
     options["manual_executable_path"] = str(exe)
-    with patch.object(game_launcher, "game_running", side_effect=game_launcher.LaunchError("unknown")), \
-         patch.object(game_launcher.subprocess, "Popen") as popen, pytest.raises(game_launcher.LaunchError):
+    with (
+        patch.object(game_launcher, "game_running", side_effect=game_launcher.LaunchError("unknown")),
+        patch.object(game_launcher.subprocess, "Popen") as popen,
+        pytest.raises(game_launcher.LaunchError),
+    ):
         game_launcher.launch({}, options)
     popen.assert_not_called()
 

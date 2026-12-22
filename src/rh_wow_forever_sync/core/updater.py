@@ -90,7 +90,9 @@ def select_release(releases: list, installed: str, beta_access: bool) -> Release
     if notes is not None and not isinstance(notes, str):
         raise UpdateError("Invalid release notes")
     return Release(
-        tag, notes or "", "-" in tag,
+        tag,
+        notes or "",
+        "-" in tag,
         _asset(release, tag, "RHWoWSync.exe", MAX_EXECUTABLE),
         _asset(release, tag, "SHA256SUMS.txt", MAX_CHECKSUMS),
     )
@@ -102,7 +104,9 @@ def fetch_releases(session: requests.Session | None = None) -> list:
     try:
         for page in range(1, 21):
             response = client.get(
-                API, params={"per_page": 100, "page": page}, timeout=(5, 20),
+                API,
+                params={"per_page": 100, "page": page},
+                timeout=(5, 20),
                 headers={"Accept": "application/vnd.github+json", "User-Agent": "RHWoWSync-Updater"},
                 allow_redirects=False,
             )
@@ -127,8 +131,13 @@ def _download(asset: Asset, limit: int, session: requests.Session) -> bytes:
     try:
         for _ in range(6):
             parts = urlsplit(url)
-            if (parts.scheme != "https" or parts.hostname not in DOWNLOAD_HOSTS or parts.username
-                    or parts.password or parts.port not in (None, 443)):
+            if (
+                parts.scheme != "https"
+                or parts.hostname not in DOWNLOAD_HOSTS
+                or parts.username
+                or parts.password
+                or parts.port not in (None, 443)
+            ):
                 raise UpdateError("Untrusted update download URL")
             response = session.get(url, timeout=(5, 60), stream=True, allow_redirects=False)
             try:

@@ -65,6 +65,7 @@ def storage_directory(directory: Path, config: dict) -> Path:
 # Asset paths will be resolved at runtime when needed
 _ASSETS_PATH = None
 
+
 def _get_assets_path() -> Path:
     """Get assets path, handling both dev and PyInstaller-packaged scenarios."""
     global _ASSETS_PATH
@@ -78,9 +79,9 @@ def _get_assets_path() -> Path:
         return assets_path
 
     # Fallback for PyInstaller: assets are in the bundle's temporary directory
-    if getattr(sys, 'frozen', False):
+    if getattr(sys, "frozen", False):
         # PyInstaller extracts to a temporary directory stored in _MEIPASS
-        if hasattr(sys, '_MEIPASS'):
+        if hasattr(sys, "_MEIPASS"):
             base_path = Path(sys._MEIPASS) / "assets"
             if base_path.exists():
                 _ASSETS_PATH = base_path
@@ -92,26 +93,32 @@ def _get_assets_path() -> Path:
         _ASSETS_PATH = cwd_assets
         return cwd_assets
 
-    raise RuntimeError(f"Assets directory not found (frozen={getattr(sys, 'frozen', False)}, _MEIPASS={getattr(sys, '_MEIPASS', 'N/A')})")
+    raise RuntimeError(
+        "Assets directory not found "
+        f"(frozen={getattr(sys, 'frozen', False)}, "
+        f"_MEIPASS={getattr(sys, '_MEIPASS', 'N/A')})"
+    )
+
 
 def _get_icon_path() -> Path:
     return _get_assets_path() / "RHWoWFToolsLogo-Compact.png"
 
+
 def _get_window_icon_path() -> Path:
     return _get_assets_path() / "RHWoWFToolsLogo-Compact.ico"
+
 
 def _get_header_logo_path() -> Path:
     return _get_assets_path() / "RHWoWFToolsLogo-Header.png"
 
 
-def validate_addon_folder(forever_folder: Path, addon_slugs: list = None,
-                          wow_account: str | None = None) -> dict:
+def validate_addon_folder(forever_folder: Path, addon_slugs: list = None, wow_account: str | None = None) -> dict:
     """Find .toc, .lua SavedVariables, and inbox from a _forever_ addon structure.
-    
+
     Args:
         forever_folder: Path to _forever_ folder
         addon_slugs: List of addon identifiers (e.g., ['sagalog', 'xpgoldtracker'])
-    
+
     Returns:
         Dict with addon_slug as key and (saved, toc, inbox) tuple as value
     """
@@ -161,7 +168,12 @@ def validate_addon_folder(forever_folder: Path, addon_slugs: list = None,
         if addon_slug != "xpgoldtracker":
             lines = toc.read_text(encoding="utf-8-sig").splitlines()
             if "Core\\SyncInbox.lua" not in lines or "Core\\Sync.lua" not in lines:
-                raise SyncError(t("err_folder_validation", "Install the sync-enabled addon version, fully restart WoW, then /reload"))
+                raise SyncError(
+                    t(
+                        "err_folder_validation",
+                        "Install the sync-enabled addon version, fully restart WoW, then /reload",
+                    )
+                )
 
         # Find SavedVariables for this addon
         saved = account_path / "SavedVariables" / f"{addon_name}.lua"
@@ -180,10 +192,11 @@ def validate_addon_folder(forever_folder: Path, addon_slugs: list = None,
     return result
 
 
-def find_addon_files(forever_folder: Path, addon_slug: str,
-                     wow_account: str | None = None) -> tuple[Path, Path, Path | None] | None:
+def find_addon_files(
+    forever_folder: Path, addon_slug: str, wow_account: str | None = None
+) -> tuple[Path, Path, Path | None] | None:
     """Find addon files by slug in the _forever_ folder.
-    
+
     Returns:
         Tuple of (saved_vars_path, toc_path, inbox_path) or None if not found
         For XPGoldTracker, inbox_path will be None (not needed)
@@ -227,7 +240,7 @@ def find_addon_files(forever_folder: Path, addon_slug: str,
 
 def fetch_available_addons(api_base: str) -> list[dict]:
     """Fetch available addons from the API.
-    
+
     Returns:
         List of dicts with 'id', 'slug', 'name', 'sync' keys
     """
@@ -237,9 +250,9 @@ def fetch_available_addons(api_base: str) -> list[dict]:
         import urllib.request
 
         url = api_base.rstrip("/") + "/addons"
-        request = urllib.request.Request(url, method="GET",
-                                        headers={"Accept": "application/json",
-                                                "User-Agent": "RHWoWSyncCompanion/1.0"})
+        request = urllib.request.Request(
+            url, method="GET", headers={"Accept": "application/json", "User-Agent": "RHWoWSyncCompanion/1.0"}
+        )
         with urllib.request.urlopen(request, timeout=5) as response:
             data = json.loads(response.read(1024 * 1024))
         return data.get("addons", []) if isinstance(data, dict) else []
@@ -286,14 +299,18 @@ class Application:
         # Now create status with correct language
         self.status = tk.StringVar(value=t("status_not_configured"))
         self.last_notice = ""
-        self.icon = pystray.Icon("RHWoWSync", icon_image("#d7ba78"), t("app_title"),
-                                 menu=pystray.Menu(
-                                     pystray.MenuItem(t("menu_show"), lambda: self.events.put(("show", None)),
-                                                      default=True),
-                                                      pystray.MenuItem("Settings", lambda: self.events.put(("settings", None))),
-                                     pystray.MenuItem("Sync Now", lambda: self.wake.set()),
-                                     pystray.MenuItem(t("menu_pause"), lambda: self.events.put(("pause", None))),
-                                     pystray.MenuItem(t("menu_exit"), lambda: self.events.put(("quit", None)))))
+        self.icon = pystray.Icon(
+            "RHWoWSync",
+            icon_image("#d7ba78"),
+            t("app_title"),
+            menu=pystray.Menu(
+                pystray.MenuItem(t("menu_show"), lambda: self.events.put(("show", None)), default=True),
+                pystray.MenuItem("Settings", lambda: self.events.put(("settings", None))),
+                pystray.MenuItem("Sync Now", lambda: self.wake.set()),
+                pystray.MenuItem(t("menu_pause"), lambda: self.events.put(("pause", None))),
+                pystray.MenuItem(t("menu_exit"), lambda: self.events.put(("quit", None))),
+            ),
+        )
         self.icon.run_detached()
         root.after(200, self.pump)
         if self.config:
@@ -329,6 +346,7 @@ class Application:
 
         try:
             from PIL import ImageTk
+
             logo_img = Image.open(_get_header_logo_path())
             # Scale the logo to fit nicely (about 60 pixels high)
             logo_img.thumbnail((450, 60), Image.Resampling.LANCZOS)
@@ -338,8 +356,9 @@ class Application:
             logo_label.pack(anchor="w", padx=16, pady=12)
         except Exception:
             # Fallback if logo can't be loaded
-            fallback_label = tk.Label(header, text=t("app_title"),
-                                     font=("Arial", 14, "bold"), fg=ACCENT_GOLD, bg=BG_PRIMARY)
+            fallback_label = tk.Label(
+                header, text=t("app_title"), font=("Arial", 14, "bold"), fg=ACCENT_GOLD, bg=BG_PRIMARY
+            )
             fallback_label.pack(anchor="w", padx=16, pady=12)
 
         # Separator line
@@ -351,29 +370,31 @@ class Application:
         panel.pack(fill="both", expand=True, padx=16, pady=16)
 
         # Status label
-        status_label = tk.Label(panel, textvariable=self.status, wraplength=700,
-                               fg=TEXT_PRIMARY, bg=BG_PRIMARY, font=("Arial", 10))
+        status_label = tk.Label(
+            panel, textvariable=self.status, wraplength=700, fg=TEXT_PRIMARY, bg=BG_PRIMARY, font=("Arial", 10)
+        )
         status_label.pack(anchor="w", pady=(0, 12))
 
         if self.config and not getattr(self, "needs_pairing", False):
             # Support both old and new config formats
             if "addons" in self.config:
                 addon_configs = self.config["addons"]
-                selected_addons = self.config.get('selected_addons', list(addon_configs.keys()))
+                selected_addons = self.config.get("selected_addons", list(addon_configs.keys()))
                 # Build SavedVariables display
-                saved_vars_text = "\n".join([f"- {addon}: {cfg['saved']}" for addon, cfg in addon_configs.items() if addon in selected_addons])
+                saved_vars_text = "\n".join(
+                    [f"- {addon}: {cfg['saved']}" for addon, cfg in addon_configs.items() if addon in selected_addons]
+                )
             else:
                 # Old format
-                addon_name = Path(self.config['saved']).stem
-                selected_addons = self.config.get('selected_addons', [addon_name])
-                saved_vars_text = self.config['saved']
+                addon_name = Path(self.config["saved"]).stem
+                selected_addons = self.config.get("selected_addons", [addon_name])
+                saved_vars_text = self.config["saved"]
 
             addons_text = ", ".join(selected_addons) if selected_addons else "Unknown"
             command = f"/rhaddonSync {self.config['connection']}"
             text = (
                 f"API: {self.config['api']}\nAddon: {addons_text}\nSavedVariables:\n{saved_vars_text}\n\n"
-                f"{t('label_in_game_activation')}:\n" + command +
-                f"\n{t('label_reload')}. {t('label_web_import')}.\n\n"
+                f"{t('label_in_game_activation')}:\n" + command + f"\n{t('label_reload')}. {t('label_web_import')}.\n\n"
                 f"{t('status_synced')}: {t('status_waiting')}/{t('status_paused')}. {t('status_error')}.\n"
                 f"{t('label_check_frequency')}\n"
                 f"{t('label_no_direct_save')}\n\n"
@@ -381,8 +402,17 @@ class Application:
                 f"{t('label_revoke')}\n\n"
                 f"{t('label_config_location')}: {self.directory}"
             )
-            box = tk.Text(panel, height=14, wrap="word", bg=BG_SECONDARY, fg=TEXT_SECONDARY,
-                         font=("Arial", 9), relief="flat", borderwidth=1, insertbackground=ACCENT_GOLD)
+            box = tk.Text(
+                panel,
+                height=14,
+                wrap="word",
+                bg=BG_SECONDARY,
+                fg=TEXT_SECONDARY,
+                font=("Arial", 9),
+                relief="flat",
+                borderwidth=1,
+                insertbackground=ACCENT_GOLD,
+            )
             box.insert("1.0", text)
             box.configure(state="disabled")
             box.pack(fill="both", expand=True, pady=(0, 12))
@@ -392,8 +422,9 @@ class Application:
             button_frame.pack(fill="x", pady=(0, 12))
 
             # Language selector
-            lang_label = tk.Label(button_frame, text=t("config_language") + ":", fg=ACCENT_GOLD,
-                                 bg=BG_PRIMARY, font=("Arial", 9, "bold"))
+            lang_label = tk.Label(
+                button_frame, text=t("config_language") + ":", fg=ACCENT_GOLD, bg=BG_PRIMARY, font=("Arial", 9, "bold")
+            )
             lang_label.pack(side="left", padx=(0, 8))
 
             lang_var = tk.StringVar(value=get_language())
@@ -407,43 +438,82 @@ class Application:
                 self.show()
 
             for lang_code, lang_name in [("de", "Deutsch"), ("en", "English")]:
-                lang_radio = tk.Radiobutton(button_frame, text=lang_name, variable=lang_var,
-                                           value=lang_code,
-                                           fg=TEXT_PRIMARY, bg=BG_PRIMARY, selectcolor=BG_SECONDARY,
-                                           activebackground=BG_PRIMARY, activeforeground=ACCENT_GOLD,
-                                           font=("Arial", 9),
-                                           command=lambda lang=lang_code: change_language(lang))
+                lang_radio = tk.Radiobutton(
+                    button_frame,
+                    text=lang_name,
+                    variable=lang_var,
+                    value=lang_code,
+                    fg=TEXT_PRIMARY,
+                    bg=BG_PRIMARY,
+                    selectcolor=BG_SECONDARY,
+                    activebackground=BG_PRIMARY,
+                    activeforeground=ACCENT_GOLD,
+                    font=("Arial", 9),
+                    command=lambda lang=lang_code: change_language(lang),
+                )
                 lang_radio.pack(side="left", padx=(0, 16))
 
             # Sync button with website styling
-            sync_btn = tk.Button(button_frame, text=t("btn_sync_now"), command=self.wake.set,
-                               bg=ACCENT_GOLD, fg="#171710", font=("Arial", 10, "bold"),
-                               relief="flat", padx=12, pady=8, cursor="hand2",
-                               activebackground="#e9cf92", activeforeground="#171710")
+            sync_btn = tk.Button(
+                button_frame,
+                text=t("btn_sync_now"),
+                command=self.wake.set,
+                bg=ACCENT_GOLD,
+                fg="#171710",
+                font=("Arial", 10, "bold"),
+                relief="flat",
+                padx=12,
+                pady=8,
+                cursor="hand2",
+                activebackground="#e9cf92",
+                activeforeground="#171710",
+            )
             sync_btn.pack(side="right")
-            queue_btn = tk.Button(button_frame, text=t("queue_title"), command=self.show_queue,
-                                  bg=BG_SECONDARY, fg=TEXT_PRIMARY, relief="flat", padx=12, pady=8,
-                                  cursor="hand2")
+            queue_btn = tk.Button(
+                button_frame,
+                text=t("queue_title"),
+                command=self.show_queue,
+                bg=BG_SECONDARY,
+                fg=TEXT_PRIMARY,
+                relief="flat",
+                padx=12,
+                pady=8,
+                cursor="hand2",
+            )
             queue_btn.pack(side="right", padx=(0, 8))
-            settings_btn = tk.Button(button_frame, text="Settings", command=self.show_settings,
-                                     bg=BG_SECONDARY, fg=TEXT_PRIMARY, relief="flat", padx=12, pady=8,
-                                     cursor="hand2")
+            settings_btn = tk.Button(
+                button_frame,
+                text="Settings",
+                command=self.show_settings,
+                bg=BG_SECONDARY,
+                fg=TEXT_PRIMARY,
+                relief="flat",
+                padx=12,
+                pady=8,
+                cursor="hand2",
+            )
             settings_btn.pack(side="right", padx=(0, 8))
-            launch_btn = tk.Button(button_frame, text="Launch WoW: Forever", command=self.launch_game,
-                                   bg=BG_SECONDARY, fg=TEXT_PRIMARY, relief="flat", padx=12, pady=8,
-                                   cursor="hand2")
+            launch_btn = tk.Button(
+                button_frame,
+                text="Launch WoW: Forever",
+                command=self.launch_game,
+                bg=BG_SECONDARY,
+                fg=TEXT_PRIMARY,
+                relief="flat",
+                padx=12,
+                pady=8,
+                cursor="hand2",
+            )
             launch_btn.pack(side="right", padx=(0, 8))
             return
 
         # Setup mode - simplified form
         fields: dict[str, tk.StringVar] = {}
-        labels_config = (("code", t("label_code")),
-                        ("folder", t("label_select_forever")))
+        labels_config = (("code", t("label_code")), ("folder", t("label_select_forever")))
 
         for key, label in labels_config:
             # Label
-            label_widget = tk.Label(panel, text=label, fg=ACCENT_GOLD, bg=BG_PRIMARY,
-                                   font=("Arial", 9, "bold"))
+            label_widget = tk.Label(panel, text=label, fg=ACCENT_GOLD, bg=BG_PRIMARY, font=("Arial", 9, "bold"))
             label_widget.pack(anchor="w", pady=(12, 4))
 
             # Input row
@@ -451,23 +521,41 @@ class Application:
             row.pack(fill="x", pady=(0, 8))
 
             fields[key] = tk.StringVar(value="")
-            entry = tk.Entry(row, textvariable=fields[key], show="*" if key == "code" else "",
-                           bg=BG_SECONDARY, fg=TEXT_PRIMARY, font=("Arial", 10),
-                           relief="flat", borderwidth=1, insertbackground=ACCENT_GOLD)
+            entry = tk.Entry(
+                row,
+                textvariable=fields[key],
+                show="*" if key == "code" else "",
+                bg=BG_SECONDARY,
+                fg=TEXT_PRIMARY,
+                font=("Arial", 10),
+                relief="flat",
+                borderwidth=1,
+                insertbackground=ACCENT_GOLD,
+            )
             entry.pack(side="left", fill="x", expand=True, padx=(0, 8))
 
             if key == "folder":
-                browse_btn = tk.Button(row, text=t("btn_browse"),
-                                      bg=BORDER_COLOR, fg=TEXT_SECONDARY, font=("Arial", 9),
-                                      relief="flat", padx=8, pady=4, cursor="hand2",
-                                      activebackground=ACCENT_GOLD, activeforeground="#171710",
-                                      command=lambda: fields["folder"].set(
-                                          filedialog.askdirectory(parent=window, title=t("msg_select_forever_folder"))
-                                      ))
+                browse_btn = tk.Button(
+                    row,
+                    text=t("btn_browse"),
+                    bg=BORDER_COLOR,
+                    fg=TEXT_SECONDARY,
+                    font=("Arial", 9),
+                    relief="flat",
+                    padx=8,
+                    pady=4,
+                    cursor="hand2",
+                    activebackground=ACCENT_GOLD,
+                    activeforeground="#171710",
+                    command=lambda: fields["folder"].set(
+                        filedialog.askdirectory(parent=window, title=t("msg_select_forever_folder"))
+                    ),
+                )
                 browse_btn.pack(side="right")
 
-        account_label = tk.Label(panel, text=t("label_select_account"), fg=ACCENT_GOLD,
-                                 bg=BG_PRIMARY, font=("Arial", 9, "bold"))
+        account_label = tk.Label(
+            panel, text=t("label_select_account"), fg=ACCENT_GOLD, bg=BG_PRIMARY, font=("Arial", 9, "bold")
+        )
         account_label.pack(anchor="w", pady=(4, 4))
         account_var = tk.StringVar(value="")
         account_dropdown = ttk.Combobox(panel, textvariable=account_var, state="readonly")
@@ -491,24 +579,21 @@ class Application:
         fields["folder"].trace_add("write", update_accounts)
 
         # Addons section - dynamically fetched from API
-        addons_label = tk.Label(panel, text=t("label_select_addons"), fg=ACCENT_GOLD, bg=BG_PRIMARY,
-                               font=("Arial", 9, "bold"))
+        addons_label = tk.Label(
+            panel, text=t("label_select_addons"), fg=ACCENT_GOLD, bg=BG_PRIMARY, font=("Arial", 9, "bold")
+        )
         addons_label.pack(anchor="w", pady=(12, 4))
 
         # Create scrollable frame for addons
-        addons_container = tk.Frame(panel, bg=BG_SECONDARY, highlightthickness=1,
-                                    highlightbackground=BORDER_COLOR)
+        addons_container = tk.Frame(panel, bg=BG_SECONDARY, highlightthickness=1, highlightbackground=BORDER_COLOR)
         addons_container.pack(fill="x", padx=0, pady=(0, 12))
 
         # Canvas with scrollbar for many addons
-        addons_canvas = tk.Canvas(addons_container, bg=BG_SECONDARY, highlightthickness=0,
-                                 height=120)
-        scrollbar = tk.Scrollbar(addons_container, orient="vertical", bg=BG_PRIMARY,
-                                activebackground=ACCENT_GOLD)
+        addons_canvas = tk.Canvas(addons_container, bg=BG_SECONDARY, highlightthickness=0, height=120)
+        scrollbar = tk.Scrollbar(addons_container, orient="vertical", bg=BG_PRIMARY, activebackground=ACCENT_GOLD)
         addons_frame = tk.Frame(addons_canvas, bg=BG_SECONDARY)
 
-        addons_frame.bind("<Configure>", lambda e: addons_canvas.configure(
-            scrollregion=addons_canvas.bbox("all")))
+        addons_frame.bind("<Configure>", lambda e: addons_canvas.configure(scrollregion=addons_canvas.bbox("all")))
         addons_canvas.create_window((0, 0), window=addons_frame, anchor="nw")
         addons_canvas.config(yscrollcommand=scrollbar.set)
         scrollbar.config(command=addons_canvas.yview)
@@ -522,9 +607,13 @@ class Application:
 
         # If no addons could be fetched, show a notice to the user
         if not available_addons:
-            no_addons_label = tk.Label(addons_frame,
-                                      text="(API nicht verfügbar oder keine Addons)",
-                                      fg=TEXT_SECONDARY, bg=BG_SECONDARY, font=("Arial", 8))
+            no_addons_label = tk.Label(
+                addons_frame,
+                text="(API nicht verfügbar oder keine Addons)",
+                fg=TEXT_SECONDARY,
+                bg=BG_SECONDARY,
+                font=("Arial", 8),
+            )
             no_addons_label.pack(anchor="w", padx=8, pady=4)
 
         def on_addon_toggle(addon_slug: str, is_checked: tk.BooleanVar):
@@ -543,9 +632,11 @@ class Application:
                     raise SyncError(t("err_select_account"))
                 result = find_addon_files(Path(folder), addon_slug, account_var.get())
                 if not result:
-                    messagebox.showwarning(t("app_title"),
-                                          t("err_folder_validation", f"Addon '{addon_slug}' nicht in diesem Ordner gefunden"),
-                                          parent=window)
+                    messagebox.showwarning(
+                        t("app_title"),
+                        t("err_folder_validation", f"Addon '{addon_slug}' nicht in diesem Ordner gefunden"),
+                        parent=window,
+                    )
                     is_checked.set(False)
             except Exception as e:
                 messagebox.showerror(t("app_title"), str(e), parent=window)
@@ -556,17 +647,24 @@ class Application:
                 addon_var = tk.BooleanVar(value=False)
                 addon_vars[addon["slug"]] = addon_var
 
-                addon_check = tk.Checkbutton(addons_frame, text=addon["name"], variable=addon_var,
-                                            fg=TEXT_PRIMARY, bg=BG_SECONDARY, selectcolor=BG_PRIMARY,
-                                            activebackground=BG_SECONDARY, activeforeground=ACCENT_GOLD,
-                                            font=("Arial", 9),
-                                            command=lambda slug=addon["slug"], var=addon_var:
-                                                   on_addon_toggle(slug, var))
+                addon_check = tk.Checkbutton(
+                    addons_frame,
+                    text=addon["name"],
+                    variable=addon_var,
+                    fg=TEXT_PRIMARY,
+                    bg=BG_SECONDARY,
+                    selectcolor=BG_PRIMARY,
+                    activebackground=BG_SECONDARY,
+                    activeforeground=ACCENT_GOLD,
+                    font=("Arial", 9),
+                    command=lambda slug=addon["slug"], var=addon_var: on_addon_toggle(slug, var),
+                )
                 addon_check.pack(anchor="w", padx=8, pady=4)
 
         # Language selection
-        lang_label = tk.Label(panel, text=t("config_language"), fg=ACCENT_GOLD, bg=BG_PRIMARY,
-                             font=("Arial", 9, "bold"))
+        lang_label = tk.Label(
+            panel, text=t("config_language"), fg=ACCENT_GOLD, bg=BG_PRIMARY, font=("Arial", 9, "bold")
+        )
         lang_label.pack(anchor="w", pady=(12, 4))
 
         lang_var = tk.StringVar(value=get_language())
@@ -581,20 +679,34 @@ class Application:
             self.show()
 
         for lang_code, lang_name in [("de", "Deutsch"), ("en", "English")]:
-            lang_radio = tk.Radiobutton(lang_frame, text=lang_name, variable=lang_var, value=lang_code,
-                                       fg=TEXT_PRIMARY, bg=BG_PRIMARY, selectcolor=BG_SECONDARY,
-                                       activebackground=BG_PRIMARY, activeforeground=ACCENT_GOLD,
-                                       font=("Arial", 9),
-                                       command=lambda lang=lang_code: change_setup_language(lang))
+            lang_radio = tk.Radiobutton(
+                lang_frame,
+                text=lang_name,
+                variable=lang_var,
+                value=lang_code,
+                fg=TEXT_PRIMARY,
+                bg=BG_PRIMARY,
+                selectcolor=BG_SECONDARY,
+                activebackground=BG_PRIMARY,
+                activeforeground=ACCENT_GOLD,
+                font=("Arial", 9),
+                command=lambda lang=lang_code: change_setup_language(lang),
+            )
             lang_radio.pack(anchor="w", side="left", padx=(0, 16))
 
         # Consent checkbox
         consent = tk.BooleanVar(value=False)
-        consent_check = tk.Checkbutton(panel, variable=consent,
-                                       text=t("consent_text"),
-                                       fg=TEXT_PRIMARY, bg=BG_PRIMARY,
-                                       selectcolor=BG_SECONDARY, activebackground=BG_PRIMARY,
-                                       activeforeground=ACCENT_GOLD, font=("Arial", 10))
+        consent_check = tk.Checkbutton(
+            panel,
+            variable=consent,
+            text=t("consent_text"),
+            fg=TEXT_PRIMARY,
+            bg=BG_PRIMARY,
+            selectcolor=BG_SECONDARY,
+            activebackground=BG_PRIMARY,
+            activeforeground=ACCENT_GOLD,
+            font=("Arial", 10),
+        )
         consent_check.pack(anchor="w", pady=12)
 
         def pair() -> None:
@@ -626,7 +738,7 @@ class Application:
                     addon_configs[addon_slug] = {
                         "saved": str(saved.resolve()),
                         "toc": str(toc.resolve()),
-                        "inbox": str(inbox) if inbox else None
+                        "inbox": str(inbox) if inbox else None,
                     }
                     if primary_addon is None:
                         primary_addon = addon_slug
@@ -645,14 +757,18 @@ class Application:
                 token = response["token"]
                 connection = response["connectionId"]
                 Api(api_base, connection, token)
-                config = dict(api=api_base, connection=connection, account=account_id,
-                              device=response["device"]["id"],
-                              storage_device=response["device"]["id"],
-                              token=base64.b64encode(protect(token.encode("ascii"))).decode("ascii"),
-                              language=lang_var.get(),
-                              wow_account=account_var.get(),
-                              selected_addons=selected_addons,
-                              addons=addon_configs)
+                config = dict(
+                    api=api_base,
+                    connection=connection,
+                    account=account_id,
+                    device=response["device"]["id"],
+                    storage_device=response["device"]["id"],
+                    token=base64.b64encode(protect(token.encode("ascii"))).decode("ascii"),
+                    language=lang_var.get(),
+                    wow_account=account_var.get(),
+                    selected_addons=selected_addons,
+                    addons=addon_configs,
+                )
                 if not isinstance(config["device"], str) or not GUID.fullmatch(config["device"]):
                     raise SyncError("Invalid device ID returned by pairing")
                 self.save_pairing(config)
@@ -663,10 +779,20 @@ class Application:
                 LOGGER.error("Pairing failed: %s", error)
                 messagebox.showerror(t("app_title"), str(error), parent=window)
 
-        pair_btn = tk.Button(panel, text=t("btn_pair_start"), command=pair,
-                            bg=ACCENT_GOLD, fg="#171710", font=("Arial", 10, "bold"),
-                            relief="flat", padx=12, pady=8, cursor="hand2",
-                            activebackground="#e9cf92", activeforeground="#171710")
+        pair_btn = tk.Button(
+            panel,
+            text=t("btn_pair_start"),
+            command=pair,
+            bg=ACCENT_GOLD,
+            fg="#171710",
+            font=("Arial", 10, "bold"),
+            relief="flat",
+            padx=12,
+            pady=8,
+            cursor="hand2",
+            activebackground="#e9cf92",
+            activeforeground="#171710",
+        )
         pair_btn.pack(anchor="w", pady=(12, 0))
 
     def save_pairing(self, config: dict) -> None:
@@ -702,12 +828,14 @@ class Application:
                 self.root.after(0, self.window.withdraw)
         except game_launcher.LaunchError as error:
             LOGGER.error("Game launch failed: %s", error)
-            self.root.after(0, lambda: messagebox.showerror("RH - WoW Forever Tools Sync", str(error)))
+            message = str(error)
+            self.root.after(0, lambda: messagebox.showerror("RH - WoW Forever Tools Sync", message))
 
     def set_autostart(self, enabled: bool) -> None:
         if os.name != "nt":
             raise OSError("Windows autostart registration is only supported on Windows")
         import winreg
+
         key = winreg.OpenKey(
             winreg.HKEY_CURRENT_USER,
             r"Software\Microsoft\Windows\CurrentVersion\Run",
@@ -731,9 +859,7 @@ class Application:
         def run() -> None:
             try:
                 releases = updater.fetch_releases()
-                release = updater.select_release(
-                    releases, VERSION, self.settings["updates"]["beta_access"]
-                )
+                release = updater.select_release(releases, VERSION, self.settings["updates"]["beta_access"])
                 if release is None:
                     message = "Up to date"
                     self.latest_release = None
@@ -749,7 +875,9 @@ class Application:
                 self.update_status = "Error"
                 LOGGER.error("Update check failed: %s", error)
                 if status_label is not None:
-                    self.root.after(0, lambda: status_label.set(f"Error: {error}"))
+                    message = f"Error: {error}"
+                    self.root.after(0, lambda: status_label.set(message))
+
         threading.Thread(target=run, name="RHWoWSyncUpdateCheck", daemon=True).start()
 
     def show_settings(self) -> None:
@@ -765,11 +893,9 @@ class Application:
 
         header = tk.Frame(window, bg=BG_PRIMARY)
         header.pack(fill="x", padx=20, pady=(16, 10))
-        tk.Label(header, text="Settings", fg=TEXT_PRIMARY, bg=BG_PRIMARY,
-                 font=("Arial", 16, "bold")).pack(side="left")
+        tk.Label(header, text="Settings", fg=TEXT_PRIMARY, bg=BG_PRIMARY, font=("Arial", 16, "bold")).pack(side="left")
 
-        tabbar = tk.Frame(window, bg=BG_SECONDARY, highlightthickness=1,
-                          highlightbackground=BORDER_COLOR)
+        tabbar = tk.Frame(window, bg=BG_SECONDARY, highlightthickness=1, highlightbackground=BORDER_COLOR)
         tabbar.pack(fill="x", padx=20, pady=(0, 10))
 
         content = tk.Frame(window, bg=BG_PRIMARY)
@@ -786,26 +912,38 @@ class Application:
             pages[name].pack(fill="both", expand=True)
             for tab_name, button in tab_buttons.items():
                 if tab_name == name:
-                    button.configure(bg=ACCENT_GOLD, fg="#171710",
-                                     activebackground="#e8cd94", activeforeground="#171710")
+                    button.configure(
+                        bg=ACCENT_GOLD, fg="#171710", activebackground="#e8cd94", activeforeground="#171710"
+                    )
                 else:
-                    button.configure(bg=BG_SECONDARY, fg=TEXT_SECONDARY,
-                                     activebackground=BORDER_COLOR, activeforeground=TEXT_PRIMARY)
+                    button.configure(
+                        bg=BG_SECONDARY, fg=TEXT_SECONDARY, activebackground=BORDER_COLOR, activeforeground=TEXT_PRIMARY
+                    )
 
         for name in ("General", "Updates", "Logging", "Game Launcher", "About"):
-            button = tk.Button(tabbar, text=name,
-                               command=lambda selected=name: show_settings_page(selected),
-                               bg=BG_SECONDARY, fg=TEXT_SECONDARY, relief="flat",
-                               borderwidth=0, padx=14, pady=9, cursor="hand2",
-                               font=("Arial", 9, "bold"))
+            button = tk.Button(
+                tabbar,
+                text=name,
+                command=lambda selected=name: show_settings_page(selected),
+                bg=BG_SECONDARY,
+                fg=TEXT_SECONDARY,
+                relief="flat",
+                borderwidth=0,
+                padx=14,
+                pady=9,
+                cursor="hand2",
+                font=("Arial", 9, "bold"),
+            )
             button.pack(side="left", padx=(4, 0), pady=4)
             tab_buttons[name] = button
 
         def add_page_heading(page: tk.Frame, title: str, description: str) -> None:
-            tk.Label(page, text=title, fg=ACCENT_GOLD, bg=BG_PRIMARY,
-                     font=("Arial", 11, "bold")).pack(anchor="w", pady=(4, 2))
-            tk.Label(page, text=description, fg=TEXT_SECONDARY, bg=BG_PRIMARY,
-                     wraplength=760, justify="left").pack(anchor="w", pady=(0, 12))
+            tk.Label(page, text=title, fg=ACCENT_GOLD, bg=BG_PRIMARY, font=("Arial", 11, "bold")).pack(
+                anchor="w", pady=(4, 2)
+            )
+            tk.Label(page, text=description, fg=TEXT_SECONDARY, bg=BG_PRIMARY, wraplength=760, justify="left").pack(
+                anchor="w", pady=(0, 12)
+            )
 
         show_settings_page("General")
 
@@ -823,57 +961,122 @@ class Application:
             ("Start with Windows", general_auto),
             ("Show notifications", general_notify),
         ):
-            tk.Checkbutton(general, text=text, variable=variable, fg=TEXT_PRIMARY, bg=BG_PRIMARY,
-                           selectcolor=BG_SECONDARY, activebackground=BG_PRIMARY,
-                           activeforeground=ACCENT_GOLD).pack(anchor="w", padx=16, pady=8)
+            tk.Checkbutton(
+                general,
+                text=text,
+                variable=variable,
+                fg=TEXT_PRIMARY,
+                bg=BG_PRIMARY,
+                selectcolor=BG_SECONDARY,
+                activebackground=BG_PRIMARY,
+                activeforeground=ACCENT_GOLD,
+            ).pack(anchor="w", padx=16, pady=8)
 
         updates = pages["Updates"]
         add_page_heading(updates, "Updates", "Choose update channels and automatic update behavior.")
         update_auto = tk.BooleanVar(value=values["updates"]["auto_check"])
         update_beta = tk.BooleanVar(value=values["updates"]["beta_access"])
         update_download = tk.BooleanVar(value=values["updates"]["auto_download"])
-        tk.Checkbutton(updates, text="Automatically check for updates", variable=update_auto,
-                       fg=TEXT_PRIMARY, bg=BG_PRIMARY, selectcolor=BG_SECONDARY).pack(anchor="w", padx=16, pady=8)
-        tk.Checkbutton(updates, text="Enable Beta Access", variable=update_beta,
-                       command=lambda: (
-                           messagebox.showwarning("Beta Access",
-                                                  "Beta versions may contain bugs and unfinished features.",
-                                                  parent=window)
-                           if update_beta.get() and not values["updates"]["beta_access"] else None
-                       ),
-                       fg=TEXT_PRIMARY, bg=BG_PRIMARY, selectcolor=BG_SECONDARY).pack(anchor="w", padx=16, pady=8)
-        tk.Checkbutton(updates, text="Automatically download updates (confirmation still required)",
-                       variable=update_download, fg=TEXT_PRIMARY, bg=BG_PRIMARY,
-                       selectcolor=BG_SECONDARY).pack(anchor="w", padx=16, pady=8)
+        tk.Checkbutton(
+            updates,
+            text="Automatically check for updates",
+            variable=update_auto,
+            fg=TEXT_PRIMARY,
+            bg=BG_PRIMARY,
+            selectcolor=BG_SECONDARY,
+        ).pack(anchor="w", padx=16, pady=8)
+        tk.Checkbutton(
+            updates,
+            text="Enable Beta Access",
+            variable=update_beta,
+            command=lambda: (
+                messagebox.showwarning(
+                    "Beta Access", "Beta versions may contain bugs and unfinished features.", parent=window
+                )
+                if update_beta.get() and not values["updates"]["beta_access"]
+                else None
+            ),
+            fg=TEXT_PRIMARY,
+            bg=BG_PRIMARY,
+            selectcolor=BG_SECONDARY,
+        ).pack(anchor="w", padx=16, pady=8)
+        tk.Checkbutton(
+            updates,
+            text="Automatically download updates (confirmation still required)",
+            variable=update_download,
+            fg=TEXT_PRIMARY,
+            bg=BG_PRIMARY,
+            selectcolor=BG_SECONDARY,
+        ).pack(anchor="w", padx=16, pady=8)
         update_status = tk.StringVar(value=self.update_status)
         tk.Label(updates, text="Current: v" + VERSION, fg=TEXT_PRIMARY, bg=BG_PRIMARY).pack(anchor="w", padx=16, pady=4)
         tk.Label(updates, textvariable=update_status, fg=ACCENT_GOLD, bg=BG_PRIMARY).pack(anchor="w", padx=16, pady=4)
-        tk.Label(updates, text=f"Channel: {'Beta' if values['updates']['beta_access'] else 'Stable'}",
-                 fg=TEXT_SECONDARY, bg=BG_PRIMARY).pack(anchor="w", padx=16, pady=4)
-        tk.Button(updates, text="Check for Updates",
-                  command=lambda: self.check_for_updates(update_status),
-                  bg=ACCENT_GOLD, fg="#171710", relief="flat", padx=10, pady=6).pack(anchor="w", padx=16, pady=8)
+        tk.Label(
+            updates,
+            text=f"Channel: {'Beta' if values['updates']['beta_access'] else 'Stable'}",
+            fg=TEXT_SECONDARY,
+            bg=BG_PRIMARY,
+        ).pack(anchor="w", padx=16, pady=4)
+        tk.Button(
+            updates,
+            text="Check for Updates",
+            command=lambda: self.check_for_updates(update_status),
+            bg=ACCENT_GOLD,
+            fg="#171710",
+            relief="flat",
+            padx=10,
+            pady=6,
+        ).pack(anchor="w", padx=16, pady=8)
 
         logging_page = pages["Logging"]
-        add_page_heading(logging_page, "Logging", "Control log retention, diagnostic export and synchronization detail.")
+        add_page_heading(
+            logging_page, "Logging", "Control log retention, diagnostic export and synchronization detail."
+        )
         log_enabled = tk.BooleanVar(value=values["logging"]["enabled"])
         log_rotation = tk.BooleanVar(value=values["logging"]["rotation_enabled"])
         log_detailed = tk.BooleanVar(value=values["logging"]["detailed_sync_logging"])
-        tk.Checkbutton(logging_page, text="Enable file logging", variable=log_enabled,
-                       fg=TEXT_PRIMARY, bg=BG_PRIMARY, selectcolor=BG_SECONDARY).pack(anchor="w", padx=16, pady=6)
-        tk.Checkbutton(logging_page, text="Enable log rotation", variable=log_rotation,
-                       fg=TEXT_PRIMARY, bg=BG_PRIMARY, selectcolor=BG_SECONDARY).pack(anchor="w", padx=16, pady=6)
-        tk.Checkbutton(logging_page, text="Enable detailed synchronization logging", variable=log_detailed,
-                       fg=TEXT_PRIMARY, bg=BG_PRIMARY, selectcolor=BG_SECONDARY).pack(anchor="w", padx=16, pady=6)
+        tk.Checkbutton(
+            logging_page,
+            text="Enable file logging",
+            variable=log_enabled,
+            fg=TEXT_PRIMARY,
+            bg=BG_PRIMARY,
+            selectcolor=BG_SECONDARY,
+        ).pack(anchor="w", padx=16, pady=6)
+        tk.Checkbutton(
+            logging_page,
+            text="Enable log rotation",
+            variable=log_rotation,
+            fg=TEXT_PRIMARY,
+            bg=BG_PRIMARY,
+            selectcolor=BG_SECONDARY,
+        ).pack(anchor="w", padx=16, pady=6)
+        tk.Checkbutton(
+            logging_page,
+            text="Enable detailed synchronization logging",
+            variable=log_detailed,
+            fg=TEXT_PRIMARY,
+            bg=BG_PRIMARY,
+            selectcolor=BG_SECONDARY,
+        ).pack(anchor="w", padx=16, pady=6)
         tk.Label(logging_page, text="Log level", fg=TEXT_PRIMARY, bg=BG_PRIMARY).pack(anchor="w", padx=16, pady=(8, 2))
         log_level = tk.StringVar(value=values["logging"]["level"])
-        ttk.Combobox(logging_page, textvariable=log_level, values=("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"),
-                     state="readonly").pack(anchor="w", padx=16)
-        tk.Label(logging_page, text="Maximum log file size", fg=TEXT_PRIMARY, bg=BG_PRIMARY).pack(anchor="w", padx=16, pady=(8, 2))
+        ttk.Combobox(
+            logging_page,
+            textvariable=log_level,
+            values=("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"),
+            state="readonly",
+        ).pack(anchor="w", padx=16)
+        tk.Label(logging_page, text="Maximum log file size", fg=TEXT_PRIMARY, bg=BG_PRIMARY).pack(
+            anchor="w", padx=16, pady=(8, 2)
+        )
         log_size = tk.IntVar(value=values["logging"]["max_size_mb"])
-        ttk.Combobox(logging_page, textvariable=log_size, values=(1, 5, 10, 25, 50),
-                     state="readonly", width=10).pack(anchor="w", padx=16)
-        tk.Label(logging_page, text="Backup files", fg=TEXT_PRIMARY, bg=BG_PRIMARY).pack(anchor="w", padx=16, pady=(8, 2))
+        ttk.Combobox(logging_page, textvariable=log_size, values=(1, 5, 10, 25, 50), state="readonly", width=10).pack(
+            anchor="w", padx=16
+        )
+        tk.Label(logging_page, text="Backup files", fg=TEXT_PRIMARY, bg=BG_PRIMARY).pack(
+            anchor="w", padx=16, pady=(8, 2)
+        )
         log_backups = tk.IntVar(value=values["logging"]["backup_count"])
         ttk.Spinbox(logging_page, textvariable=log_backups, from_=1, to=20, width=10).pack(anchor="w", padx=16)
 
@@ -881,9 +1084,12 @@ class Application:
             open_log_folder(self.directory)
 
         def export_logs() -> None:
-            destination = filedialog.asksaveasfilename(parent=window, defaultextension=".zip",
-                                                       filetypes=[("ZIP archive", "*.zip")],
-                                                       initialfile="RHWoWSync-diagnostics.zip")
+            destination = filedialog.asksaveasfilename(
+                parent=window,
+                defaultextension=".zip",
+                filetypes=[("ZIP archive", "*.zip")],
+                initialfile="RHWoWSync-diagnostics.zip",
+            )
             if not destination:
                 return
             try:
@@ -910,35 +1116,68 @@ class Application:
             ("Export Diagnostic Logs", export_logs),
             ("Clear Old Logs", clear_old_logs),
         ):
-            tk.Button(logging_page, text=text, command=command, bg=BORDER_COLOR, fg=TEXT_PRIMARY,
-                      relief="flat", padx=10, pady=6).pack(anchor="w", padx=16, pady=4)
+            tk.Button(
+                logging_page,
+                text=text,
+                command=command,
+                bg=BORDER_COLOR,
+                fg=TEXT_PRIMARY,
+                relief="flat",
+                padx=10,
+                pady=6,
+            ).pack(anchor="w", padx=16, pady=4)
 
         game_page = pages["Game Launcher"]
         add_page_heading(game_page, "Game Launcher", "Detect and launch WoW: Forever directly or through Battle.net.")
         game_auto = tk.BooleanVar(value=values["game_launcher"]["auto_launch"])
         game_duplicate = tk.BooleanVar(value=values["game_launcher"]["prevent_duplicates"])
         game_minimize = tk.BooleanVar(value=values["game_launcher"]["minimize_after_launch"])
-        tk.Checkbutton(game_page, text="Automatically launch WoW: Forever", variable=game_auto,
-                       fg=TEXT_PRIMARY, bg=BG_PRIMARY, selectcolor=BG_SECONDARY).pack(anchor="w", padx=16, pady=6)
-        tk.Checkbutton(game_page, text="Prevent duplicate game launches", variable=game_duplicate,
-                       fg=TEXT_PRIMARY, bg=BG_PRIMARY, selectcolor=BG_SECONDARY).pack(anchor="w", padx=16, pady=6)
-        tk.Checkbutton(game_page, text="Minimize RHWoWSync after launch", variable=game_minimize,
-                       fg=TEXT_PRIMARY, bg=BG_PRIMARY, selectcolor=BG_SECONDARY).pack(anchor="w", padx=16, pady=6)
+        tk.Checkbutton(
+            game_page,
+            text="Automatically launch WoW: Forever",
+            variable=game_auto,
+            fg=TEXT_PRIMARY,
+            bg=BG_PRIMARY,
+            selectcolor=BG_SECONDARY,
+        ).pack(anchor="w", padx=16, pady=6)
+        tk.Checkbutton(
+            game_page,
+            text="Prevent duplicate game launches",
+            variable=game_duplicate,
+            fg=TEXT_PRIMARY,
+            bg=BG_PRIMARY,
+            selectcolor=BG_SECONDARY,
+        ).pack(anchor="w", padx=16, pady=6)
+        tk.Checkbutton(
+            game_page,
+            text="Minimize RHWoWSync after launch",
+            variable=game_minimize,
+            fg=TEXT_PRIMARY,
+            bg=BG_PRIMARY,
+            selectcolor=BG_SECONDARY,
+        ).pack(anchor="w", padx=16, pady=6)
         detected = tk.StringVar(value="")
         try:
-            detected.set(str(game_launcher.game_executable(
-                self.config or {}, values["game_launcher"]["manual_executable_path"]
-            )))
+            detected.set(
+                str(game_launcher.game_executable(self.config or {}, values["game_launcher"]["manual_executable_path"]))
+            )
         except game_launcher.LaunchError as error:
             detected.set(str(error))
-        tk.Label(game_page, text="Detected Game Executable:", fg=ACCENT_GOLD, bg=BG_PRIMARY).pack(anchor="w", padx=16, pady=(8, 2))
-        tk.Label(game_page, textvariable=detected, fg=TEXT_SECONDARY, bg=BG_PRIMARY, wraplength=780).pack(anchor="w", padx=16)
+        tk.Label(game_page, text="Detected Game Executable:", fg=ACCENT_GOLD, bg=BG_PRIMARY).pack(
+            anchor="w", padx=16, pady=(8, 2)
+        )
+        tk.Label(game_page, textvariable=detected, fg=TEXT_SECONDARY, bg=BG_PRIMARY, wraplength=780).pack(
+            anchor="w", padx=16
+        )
         manual_path = tk.StringVar(value=values["game_launcher"]["manual_executable_path"] or "")
         battlenet_path = tk.StringVar(value=values["game_launcher"]["battlenet_path"] or "")
 
         def browse_game() -> None:
-            path = filedialog.askopenfilename(parent=window, title="Select Wow.exe",
-                                              filetypes=[("World of Warcraft executable", "Wow.exe"), ("Executable", "*.exe")])
+            path = filedialog.askopenfilename(
+                parent=window,
+                title="Select Wow.exe",
+                filetypes=[("World of Warcraft executable", "Wow.exe"), ("Executable", "*.exe")],
+            )
             if path:
                 manual_path.set(path)
                 detected.set(path)
@@ -952,42 +1191,86 @@ class Application:
 
         row = tk.Frame(game_page, bg=BG_PRIMARY)
         row.pack(anchor="w", padx=16, pady=8)
-        tk.Button(row, text="Re-detect", command=redetect_game, bg=BORDER_COLOR, fg=TEXT_PRIMARY,
-                  relief="flat", padx=10, pady=6).pack(side="left", padx=(0, 8))
-        tk.Button(row, text="Browse...", command=browse_game, bg=BORDER_COLOR, fg=TEXT_PRIMARY,
-                  relief="flat", padx=10, pady=6).pack(side="left")
+        tk.Button(
+            row,
+            text="Re-detect",
+            command=redetect_game,
+            bg=BORDER_COLOR,
+            fg=TEXT_PRIMARY,
+            relief="flat",
+            padx=10,
+            pady=6,
+        ).pack(side="left", padx=(0, 8))
+        tk.Button(
+            row, text="Browse...", command=browse_game, bg=BORDER_COLOR, fg=TEXT_PRIMARY, relief="flat", padx=10, pady=6
+        ).pack(side="left")
         tk.Label(game_page, text="Launch delay", fg=TEXT_PRIMARY, bg=BG_PRIMARY).pack(anchor="w", padx=16, pady=(8, 2))
         launch_delay = tk.IntVar(value=values["game_launcher"]["launch_delay_seconds"])
-        ttk.Combobox(game_page, textvariable=launch_delay, values=(0, 2, 5, 10),
-                     state="readonly", width=10).pack(anchor="w", padx=16)
+        ttk.Combobox(game_page, textvariable=launch_delay, values=(0, 2, 5, 10), state="readonly", width=10).pack(
+            anchor="w", padx=16
+        )
         tk.Label(game_page, text="Launch method", fg=TEXT_PRIMARY, bg=BG_PRIMARY).pack(anchor="w", padx=16, pady=(8, 2))
         launch_method = tk.StringVar(value=values["game_launcher"]["launch_method"])
-        ttk.Combobox(game_page, textvariable=launch_method, values=("direct", "battlenet"),
-                     state="readonly", width=20).pack(anchor="w", padx=16)
+        ttk.Combobox(
+            game_page, textvariable=launch_method, values=("direct", "battlenet"), state="readonly", width=20
+        ).pack(anchor="w", padx=16)
 
         def browse_battlenet() -> None:
-            path = filedialog.askopenfilename(parent=window, title="Select Battle.net.exe",
-                                              filetypes=[("Battle.net executable", "Battle.net.exe"), ("Executable", "*.exe")])
+            path = filedialog.askopenfilename(
+                parent=window,
+                title="Select Battle.net.exe",
+                filetypes=[("Battle.net executable", "Battle.net.exe"), ("Executable", "*.exe")],
+            )
             if path:
                 battlenet_path.set(path)
 
-        tk.Button(game_page, text="Select Battle.net.exe", command=browse_battlenet,
-                  bg=BORDER_COLOR, fg=TEXT_PRIMARY, relief="flat", padx=10, pady=6).pack(anchor="w", padx=16, pady=8)
+        tk.Button(
+            game_page,
+            text="Select Battle.net.exe",
+            command=browse_battlenet,
+            bg=BORDER_COLOR,
+            fg=TEXT_PRIMARY,
+            relief="flat",
+            padx=10,
+            pady=6,
+        ).pack(anchor="w", padx=16, pady=8)
 
         about = pages["About"]
         add_page_heading(about, "About", "Application version and update information.")
         about_status = tk.StringVar(value=self.update_status)
-        tk.Label(about, text="RH - WoW Forever Tools Sync", fg=ACCENT_GOLD, bg=BG_PRIMARY,
-                 font=("Arial", 14, "bold")).pack(anchor="w", padx=16, pady=(16, 6))
-        tk.Label(about, text=f"Installed version: v{VERSION}", fg=TEXT_PRIMARY, bg=BG_PRIMARY).pack(anchor="w", padx=16, pady=4)
-        tk.Label(about, text=f"Update channel: {'Beta' if values['updates']['beta_access'] else 'Stable'}",
-                 fg=TEXT_PRIMARY, bg=BG_PRIMARY).pack(anchor="w", padx=16, pady=4)
+        tk.Label(
+            about, text="RH - WoW Forever Tools Sync", fg=ACCENT_GOLD, bg=BG_PRIMARY, font=("Arial", 14, "bold")
+        ).pack(anchor="w", padx=16, pady=(16, 6))
+        tk.Label(about, text=f"Installed version: v{VERSION}", fg=TEXT_PRIMARY, bg=BG_PRIMARY).pack(
+            anchor="w", padx=16, pady=4
+        )
+        tk.Label(
+            about,
+            text=f"Update channel: {'Beta' if values['updates']['beta_access'] else 'Stable'}",
+            fg=TEXT_PRIMARY,
+            bg=BG_PRIMARY,
+        ).pack(anchor="w", padx=16, pady=4)
         tk.Label(about, textvariable=about_status, fg=TEXT_PRIMARY, bg=BG_PRIMARY).pack(anchor="w", padx=16, pady=4)
-        tk.Button(about, text="Check for Updates", command=lambda: self.check_for_updates(about_status),
-                  bg=ACCENT_GOLD, fg="#171710", relief="flat", padx=10, pady=6).pack(anchor="w", padx=16, pady=8)
-        tk.Button(about, text="Open GitHub Releases",
-                  command=lambda: webbrowser.open(f"https://github.com/{updater.REPOSITORY}/releases"),
-                  bg=BORDER_COLOR, fg=TEXT_PRIMARY, relief="flat", padx=10, pady=6).pack(anchor="w", padx=16, pady=4)
+        tk.Button(
+            about,
+            text="Check for Updates",
+            command=lambda: self.check_for_updates(about_status),
+            bg=ACCENT_GOLD,
+            fg="#171710",
+            relief="flat",
+            padx=10,
+            pady=6,
+        ).pack(anchor="w", padx=16, pady=8)
+        tk.Button(
+            about,
+            text="Open GitHub Releases",
+            command=lambda: webbrowser.open(f"https://github.com/{updater.REPOSITORY}/releases"),
+            bg=BORDER_COLOR,
+            fg=TEXT_PRIMARY,
+            relief="flat",
+            padx=10,
+            pady=6,
+        ).pack(anchor="w", padx=16, pady=4)
 
         def save() -> None:
             candidate = {
@@ -1037,10 +1320,19 @@ class Application:
 
         footer = tk.Frame(window, bg=BG_PRIMARY)
         footer.pack(fill="x", padx=20, pady=(0, 12))
-        tk.Button(footer, text="Save", command=save, bg=ACCENT_GOLD, fg="#171710",
-                  relief="flat", padx=16, pady=8).pack(side="right")
-        tk.Button(footer, text="Close", command=window.destroy, bg=BORDER_COLOR, fg=TEXT_PRIMARY,
-                  relief="flat", padx=16, pady=8).pack(side="right", padx=(0, 8))
+        tk.Button(footer, text="Save", command=save, bg=ACCENT_GOLD, fg="#171710", relief="flat", padx=16, pady=8).pack(
+            side="right"
+        )
+        tk.Button(
+            footer,
+            text="Close",
+            command=window.destroy,
+            bg=BORDER_COLOR,
+            fg=TEXT_PRIMARY,
+            relief="flat",
+            padx=16,
+            pady=8,
+        ).pack(side="right", padx=(0, 8))
 
     def start(self) -> None:
         if self.worker and self.worker.is_alive():
@@ -1074,8 +1366,9 @@ class Application:
         window.minsize(*QUEUE_MIN_SIZE)
         window.iconbitmap(str(_get_window_icon_path()))
         window.configure(bg=BG_PRIMARY)
-        wait_label = tk.Label(window, text=t("queue_wait"), wraplength=700, bg=BG_PRIMARY,
-                              fg=TEXT_PRIMARY, font=("Arial", 10))
+        wait_label = tk.Label(
+            window, text=t("queue_wait"), wraplength=700, bg=BG_PRIMARY, fg=TEXT_PRIMARY, font=("Arial", 10)
+        )
         wait_label.pack(padx=12, pady=20)
         closing = False
         dialog = None
@@ -1113,8 +1406,9 @@ class Application:
                 if self.config is None:
                     raise SyncError(t("err_missing_config"))
                 directory = storage_directory(self.directory, self.config)
-                binding = {key: self.config[key] for key in ("api", "connection", "account", "device")
-                           if key in self.config}
+                binding = {
+                    key: self.config[key] for key in ("api", "connection", "account", "device") if key in self.config
+                }
                 dialog = QueueDialog(window, directory, binding)
                 self.queue_close_check = dialog.can_close
             except (OSError, sqlite3.Error, SyncError) as error:
@@ -1144,11 +1438,7 @@ class Application:
                 # Migrate old format to new format
                 addon_slug = Path(config["saved"]).stem.lower()
                 addon_configs = {
-                    addon_slug: {
-                        "saved": config["saved"],
-                        "toc": config["toc"],
-                        "inbox": config.get("inbox")
-                    }
+                    addon_slug: {"saved": config["saved"], "toc": config["toc"], "inbox": config.get("inbox")}
                 }
 
             LOGGER.info(f"Loaded addon configs: {list(addon_configs.keys())}")
@@ -1169,8 +1459,10 @@ class Application:
                 raise SyncError("Could not find _forever_ folder")
 
             account_path = saved_path.parent.parent
-            if (saved_path.parent.name.lower() != "savedvariables"
-                    or account_path.parent != (forever_folder / "WTF" / "Account").resolve()):
+            if (
+                saved_path.parent.name.lower() != "savedvariables"
+                or account_path.parent != (forever_folder / "WTF" / "Account").resolve()
+            ):
                 raise SyncError("Configured SavedVariables are not in a WoW account folder")
             wow_account = account_path.name
             if config.get("wow_account", wow_account) != wow_account:
@@ -1207,7 +1499,9 @@ class Application:
                 if addon_configs.get("sagalog", {}).get("inbox") is not None and inbox is not None:
                     if str(inbox) != addon_configs.get("sagalog", {}).get("inbox"):
                         # For multi-addon setups, inbox paths may differ - warn but don't fail
-                        LOGGER.warning(f"Inbox path changed: {addon_configs.get('sagalog', {}).get('inbox')} -> {inbox}")
+                        LOGGER.warning(
+                            f"Inbox path changed: {addon_configs.get('sagalog', {}).get('inbox')} -> {inbox}"
+                        )
                         # Update config with the new inbox path
                         addon_configs.setdefault("sagalog", {})["inbox"] = str(inbox)
 
@@ -1226,6 +1520,7 @@ class Application:
             orchestrator = None
             if "xpgoldtracker" in selected_addons:
                 from ..core.synchronization.multi_addon import MultiAddonSyncOrchestrator
+
                 orchestrator = MultiAddonSyncOrchestrator(api, data_directory)
 
             # Indicate that sync is ready
@@ -1275,8 +1570,9 @@ class Application:
                         try:
                             account_id = config.get("account")
                             language = config.get("language", "en")
-                            result = orchestrator.sync(config["connection"], forever_folder, account_id, language,
-                                                       wow_account=wow_account)
+                            result = orchestrator.sync(
+                                config["connection"], forever_folder, account_id, language, wow_account=wow_account
+                            )
                             uploaded = result.get("uploaded", 0)
                             failed = result.get("failed", 0)
                             errors = result.get("errors", [])
@@ -1379,8 +1675,11 @@ class Application:
                 if color != "#30b060" and message != self.last_notice:
                     self.icon.notify(message, "RH - WoW Forever Tools Sync")
                     self.last_notice = message
-        if (self.stop.is_set() and not getattr(self, "maintenance", False)
-                and (self.worker is None or not self.worker.is_alive())):
+        if (
+            self.stop.is_set()
+            and not getattr(self, "maintenance", False)
+            and (self.worker is None or not self.worker.is_alive())
+        ):
             self.icon.stop()
             self.root.destroy()
             return
@@ -1398,8 +1697,16 @@ def main() -> None:
         icon_image("#d7ba78")
         with Image.open(_get_window_icon_path()) as icon:
             icon.verify()
-        print(json.dumps({"version": VERSION, "Pillow": importlib.metadata.version("Pillow"),
-                          "pystray": importlib.metadata.version("pystray"), "dpapi": "ok"}))
+        print(
+            json.dumps(
+                {
+                    "version": VERSION,
+                    "Pillow": importlib.metadata.version("Pillow"),
+                    "pystray": importlib.metadata.version("pystray"),
+                    "dpapi": "ok",
+                }
+            )
+        )
         return
     if os.name != "nt":
         raise SystemExit("RH - WoW Forever Tools Sync requires Windows")

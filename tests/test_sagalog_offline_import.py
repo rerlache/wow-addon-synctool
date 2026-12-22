@@ -9,7 +9,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from rh_wow_forever_sync.addons.sagalog.reader import array, literal, read_saved
 from rh_wow_forever_sync.core.synchronization.engine import (
-    Engine, SyncError, WowRunningError, import_saved_inbox, saved_import_lock,
+    Engine,
+    SyncError,
+    WowRunningError,
+    import_saved_inbox,
+    saved_import_lock,
 )
 
 ACCOUNT = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
@@ -28,20 +32,33 @@ class SagaLogOfflineImportTest(unittest.TestCase):
         self.saved, self.inbox_file = root / "SagaLog.lua", root / "SyncInbox.lua"
         self.task = {"syncId": OLD, "type": "text", "text": "old", "done": False, "tags": ["test"]}
         self.db = {
-            "schemaVersion": 3, "syncAccountId": ACCOUNT, "syncConnectionId": CONNECTION,
-            "otherSetting": {"keep": "ä"}, "syncDeleted": {NEW: True},
+            "schemaVersion": 3,
+            "syncAccountId": ACCOUNT,
+            "syncConnectionId": CONNECTION,
+            "otherSetting": {"keep": "ä"},
+            "syncDeleted": {NEW: True},
             "chars": {CHAR: {"active": [self.task], "history": []}},
         }
         self.saved.write_text("SagaLogDB = " + literal(self.db), encoding="ascii")
         self.original = self.saved.read_bytes()
         self.inbox_file.write_text("local _, ns = ...\nns.SyncInbox = {}\n", encoding="ascii")
         self.batch = {
-            "version": 2, "accountId": ACCOUNT, "connectionId": CONNECTION, "batchId": BATCH,
-            "through": 4, "entries": [{
-                "id": NEW, "charKey": CHAR, "deleted": False, "location": "active",
-                "task": {"syncId": NEW, "type": "text", "text": "new", "done": False},
-                "expected": None, "expectedLocation": None,
-            }],
+            "version": 2,
+            "accountId": ACCOUNT,
+            "connectionId": CONNECTION,
+            "batchId": BATCH,
+            "through": 4,
+            "entries": [
+                {
+                    "id": NEW,
+                    "charKey": CHAR,
+                    "deleted": False,
+                    "location": "active",
+                    "task": {"syncId": NEW, "type": "text", "text": "new", "done": False},
+                    "expected": None,
+                    "expectedLocation": None,
+                }
+            ],
         }
         self.check = patch("rh_wow_forever_sync.core.synchronization.engine.require_wow_stopped")
         self.check.start()
@@ -53,11 +70,18 @@ class SagaLogOfflineImportTest(unittest.TestCase):
     def test_import_add_and_update_with_backup(self):
         updated = deepcopy(self.task)
         updated["text"] = "updated"
-        self.batch["entries"].insert(0, {
-            "id": OLD, "charKey": CHAR, "deleted": False, "location": "history",
-            "expected": self.task, "expectedLocation": "active",
-            "task": {**updated, "done": True},
-        })
+        self.batch["entries"].insert(
+            0,
+            {
+                "id": OLD,
+                "charKey": CHAR,
+                "deleted": False,
+                "location": "history",
+                "expected": self.task,
+                "expectedLocation": "active",
+                "task": {**updated, "done": True},
+            },
+        )
         self.import_batch()
         db = read_saved(self.saved)
         self.assertEqual(array(db["chars"][CHAR]["active"])[0]["syncId"], NEW)
@@ -68,10 +92,15 @@ class SagaLogOfflineImportTest(unittest.TestCase):
         self.assertEqual(next(self.saved.parent.glob("SagaLog.lua.*.bak")).read_bytes(), self.original)
 
     def test_import_deletion(self):
-        self.batch["entries"] = [{
-            "id": OLD, "charKey": CHAR, "deleted": True, "expected": self.task,
-            "expectedLocation": "active",
-        }]
+        self.batch["entries"] = [
+            {
+                "id": OLD,
+                "charKey": CHAR,
+                "deleted": True,
+                "expected": self.task,
+                "expectedLocation": "active",
+            }
+        ]
         self.import_batch()
         self.assertEqual(array(read_saved(self.saved)["chars"][CHAR]["active"]), [])
 
@@ -87,8 +116,7 @@ class SagaLogOfflineImportTest(unittest.TestCase):
                 self.assertEqual(self.saved.read_bytes(), self.original)
 
     def test_interrupted_write_keeps_original_and_backup(self):
-        with patch("rh_wow_forever_sync.core.synchronization.engine.atomic_write",
-                   side_effect=OSError("interrupted")):
+        with patch("rh_wow_forever_sync.core.synchronization.engine.atomic_write", side_effect=OSError("interrupted")):
             with self.assertRaises(OSError):
                 self.import_batch()
         self.assertEqual(self.saved.read_bytes(), self.original)
@@ -96,16 +124,20 @@ class SagaLogOfflineImportTest(unittest.TestCase):
 
     def test_running_wow_never_changes_savedvariables(self):
         self.check.stop()
-        with patch("rh_wow_forever_sync.core.synchronization.engine.require_wow_stopped",
-                   side_effect=WowRunningError("WoW running")):
+        with patch(
+            "rh_wow_forever_sync.core.synchronization.engine.require_wow_stopped",
+            side_effect=WowRunningError("WoW running"),
+        ):
             with self.assertRaises(WowRunningError):
                 self.import_batch()
         self.assertEqual(self.saved.read_bytes(), self.original)
 
     def test_wow_started_during_backup_preserves_original(self):
         self.check.stop()
-        with patch("rh_wow_forever_sync.core.synchronization.engine.require_wow_stopped",
-                   side_effect=[None, WowRunningError("WoW running")]):
+        with patch(
+            "rh_wow_forever_sync.core.synchronization.engine.require_wow_stopped",
+            side_effect=[None, WowRunningError("WoW running")],
+        ):
             with self.assertRaises(WowRunningError):
                 self.import_batch()
         self.assertEqual(self.saved.read_bytes(), self.original)
@@ -125,23 +157,38 @@ class SagaLogOfflineImportTest(unittest.TestCase):
 
     def test_new_web_batch_imports_without_waiting_for_next_cycle(self):
         task = {
-            "id": NEW, "revision": 1, "deleted": False, "characterId": CONNECTION,
-            "type": "text", "text": "new", "details": "", "tags": [], "payload": {},
-            "location": "active", "done": False, "completedAt": None,
+            "id": NEW,
+            "revision": 1,
+            "deleted": False,
+            "characterId": CONNECTION,
+            "type": "text",
+            "text": "new",
+            "details": "",
+            "tags": [],
+            "payload": {},
+            "location": "active",
+            "done": False,
+            "completedAt": None,
         }
         api = Mock(connection=CONNECTION)
         api.call.return_value = {
-            "through": 4, "acknowledgedThrough": 3,
+            "through": 4,
+            "acknowledgedThrough": 3,
             "changes": [{"sequence": 4, "task": task}],
         }
         store = Mock()
         store.state = {
-            "pending": None, "base": {}, "ackThrough": 3, "outbox": None, "conflict": None,
+            "pending": None,
+            "base": {},
+            "ackThrough": 3,
+            "outbox": None,
+            "conflict": None,
         }
         engine = Engine(api, store, self.saved, self.inbox_file, ACCOUNT)
-        with (patch.object(engine, "characters", return_value={CHAR: CONNECTION}),
-              patch("rh_wow_forever_sync.core.synchronization.engine.local_snapshot",
-                    return_value=({}, {}))):
+        with (
+            patch.object(engine, "characters", return_value={CHAR: CONNECTION}),
+            patch("rh_wow_forever_sync.core.synchronization.engine.local_snapshot", return_value=({}, {})),
+        ):
             message = engine.cycle()
         self.assertIn("lokal importiert", message)
         self.assertEqual(len(array(read_saved(self.saved)["chars"][CHAR]["active"])), 2)
@@ -153,8 +200,11 @@ class SagaLogOfflineImportTest(unittest.TestCase):
         api.call.side_effect = [SyncError("offline"), {}]
         store = Mock()
         store.state = {
-            "pending": {"inbox": self.batch, "tasks": []}, "base": {}, "ackThrough": 0,
-            "outbox": None, "conflict": None,
+            "pending": {"inbox": self.batch, "tasks": []},
+            "base": {},
+            "ackThrough": 0,
+            "outbox": None,
+            "conflict": None,
         }
         engine = Engine(api, store, self.saved, self.inbox_file, ACCOUNT)
         with self.assertRaisesRegex(SyncError, "offline"):
@@ -174,8 +224,10 @@ class SagaLogOfflineImportTest(unittest.TestCase):
         api = Mock(connection=CONNECTION)
         engine = Engine(api, store, self.saved, self.inbox_file, ACCOUNT)
         self.check.stop()
-        with patch("rh_wow_forever_sync.core.synchronization.engine.require_wow_stopped",
-                   side_effect=WowRunningError("WoW running")):
+        with patch(
+            "rh_wow_forever_sync.core.synchronization.engine.require_wow_stopped",
+            side_effect=WowRunningError("WoW running"),
+        ):
             message = engine.cycle()
         self.assertIn("WoW laeuft", message)
         self.assertEqual(self.saved.read_bytes(), self.original)
@@ -188,13 +240,17 @@ class SagaLogOfflineImportTest(unittest.TestCase):
         original_inbox = self.inbox_file.read_bytes()
         store = Mock()
         store.state = {
-            "pending": {"inbox": self.batch, "tasks": []}, "base": {}, "ackThrough": 0,
+            "pending": {"inbox": self.batch, "tasks": []},
+            "base": {},
+            "ackThrough": 0,
         }
         api = Mock(connection=CONNECTION)
         engine = Engine(api, store, self.saved, self.inbox_file, ACCOUNT)
         self.check.stop()
-        with patch("rh_wow_forever_sync.core.synchronization.engine.require_wow_stopped",
-                   side_effect=WowRunningError("WoW running")):
+        with patch(
+            "rh_wow_forever_sync.core.synchronization.engine.require_wow_stopped",
+            side_effect=WowRunningError("WoW running"),
+        ):
             message = engine.cycle()
         self.assertIn("Import bestaetigt", message)
         api.call.assert_called_once_with("POST", "ack", {"through": 4, "persisted": True})

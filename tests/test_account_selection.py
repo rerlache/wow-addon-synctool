@@ -8,8 +8,8 @@ from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from rh_wow_forever_sync.core.wow.accounts import list_wow_accounts, select_wow_account
 from rh_wow_forever_sync.core.synchronization.multi_addon import MultiAddonSyncOrchestrator
+from rh_wow_forever_sync.core.wow.accounts import list_wow_accounts, select_wow_account
 from rh_wow_forever_sync.ui import tray
 from rh_wow_forever_sync.ui.tray import find_addon_files, validate_addon_folder
 
@@ -52,8 +52,9 @@ class AccountSelectionTest(unittest.TestCase):
         for name in ("first", "second"):
             expected = self.root / "WTF" / "Account" / name / "SavedVariables" / "SagaLog.lua"
             self.assertEqual(find_addon_files(self.root, "sagalog", name)[0].resolve(), expected.resolve())
-            self.assertEqual(validate_addon_folder(self.root, ["sagalog"], name)["sagalog"][0].resolve(),
-                             expected.resolve())
+            self.assertEqual(
+                validate_addon_folder(self.root, ["sagalog"], name)["sagalog"][0].resolve(), expected.resolve()
+            )
 
     def test_rejects_unknown_and_traversal_account_names(self):
         for name in ("missing", "..", "..\\first"):
@@ -70,11 +71,13 @@ class AccountSelectionTest(unittest.TestCase):
             variables.append(result)
             return result
 
-        with (patch.object(tray, "tk") as tk,
-              patch.object(tray, "ttk") as ttk,
-              patch.object(tray, "_get_window_icon_path"),
-              patch.object(tray.Image, "open", side_effect=OSError("test")),
-              patch.object(tray, "fetch_available_addons", return_value=[])):
+        with (
+            patch.object(tray, "tk") as tk,
+            patch.object(tray, "ttk") as ttk,
+            patch.object(tray, "_get_window_icon_path"),
+            patch.object(tray.Image, "open", side_effect=OSError("test")),
+            patch.object(tray, "fetch_available_addons", return_value=[]),
+        ):
             tk.StringVar.side_effect = make_variable
             app.show()
             folder, account = variables[1:3]
@@ -89,18 +92,24 @@ class AccountSelectionTest(unittest.TestCase):
         addon = self.root / "Interface" / "AddOns" / "SagaLog"
         app = tray.Application.__new__(tray.Application)
         app.config = {
-            "saved": str(account), "toc": str(addon / "SagaLog.toc"),
+            "saved": str(account),
+            "toc": str(addon / "SagaLog.toc"),
             "inbox": str(addon / "Core" / "SyncInbox.lua"),
-            "api": "https://example.test", "connection": "test", "account": "test",
+            "api": "https://example.test",
+            "connection": "test",
+            "account": "test",
             "token": "dG9rZW4=",
         }
         app.directory = self.root
         app.stop, app.wake, app.paused = threading.Event(), threading.Event(), threading.Event()
         app.stop.set()
         app.events = queue.Queue()
-        with (patch.object(tray, "protect", return_value=b"token"),
-              patch.object(tray, "Api"), patch.object(tray, "Store"),
-              patch.object(tray, "Engine") as engine):
+        with (
+            patch.object(tray, "protect", return_value=b"token"),
+            patch.object(tray, "Api"),
+            patch.object(tray, "Store"),
+            patch.object(tray, "Engine") as engine,
+        ):
             app.run()
         self.assertEqual(engine.call_args.args[2].resolve(), account.resolve())
 
@@ -112,7 +121,5 @@ class AccountSelectionTest(unittest.TestCase):
         adapter = MagicMock()
         adapter.extract_characters.return_value = [{"character": {"guid": "Player-1"}}]
         with patch.object(tray, "LOGGER"), patch("rh_wow_forever_sync.addons.registry.get", return_value=adapter):
-            orchestrator._sync_addon("xpgoldtracker", "connection", self.root, "account-id",
-                                     "de", "second")
-        adapter.extract_characters.assert_called_once_with(
-            self.root, "XPGoldTracker", "de", wow_account="second")
+            orchestrator._sync_addon("xpgoldtracker", "connection", self.root, "account-id", "de", "second")
+        adapter.extract_characters.assert_called_once_with(self.root, "XPGoldTracker", "de", wow_account="second")

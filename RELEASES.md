@@ -12,10 +12,9 @@ und `develop`, bei Pull Requests und vor jedem Release:
 1. Windows x64 und Python 3.11 einrichten; die Build-Abhängigkeiten aus
    [requirements-build.txt](requirements-build.txt) installieren.
 2. Python-Syntax prüfen und alle Tests ausführen.
-3. Die bestehende Ruff-Konfiguration verwenden. Der neue Release-Code wird
-   verbindlich geprüft; vorhandene Ruff-Verstöße im übrigen Code werden im
-   Workflow-Protokoll und in der Zusammenfassung gemeldet, blockieren aber
-   wegen des bestehenden Baselines noch nicht.
+3. Die bestehende Ruff-Konfiguration verwenden. Python-Code in `src` und
+   `tests` wird vollständig geprüft; verbleibende Verstöße blockieren die
+   Validierung.
 4. Mit PyInstaller und [RHWoWSync.spec](RHWoWSync.spec) eine Onefile-EXE
    bauen. EXE-Metadaten, ZIP-Inhalt und Dateihashes prüfen und die entpackte
    EXE mit `--check` starten.

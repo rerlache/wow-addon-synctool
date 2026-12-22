@@ -63,11 +63,11 @@ __platforms__ = ["Windows"]
 
 def _parse_version():
     """Parse semantic version into components."""
-    parts = __version__.split('-', 1)[0].split('.')
+    parts = __version__.split("-", 1)[0].split(".")
     return {
-        'major': int(parts[0]) if len(parts) > 0 else 0,
-        'minor': int(parts[1]) if len(parts) > 1 else 0,
-        'patch': int(parts[2]) if len(parts) > 2 else 0,
+        "major": int(parts[0]) if len(parts) > 0 else 0,
+        "minor": int(parts[1]) if len(parts) > 1 else 0,
+        "patch": int(parts[2]) if len(parts) > 2 else 0,
     }
 
 
@@ -89,22 +89,22 @@ def version_tuple():
 def metadata_dict():
     """Return all metadata as a dictionary."""
     return {
-        'version': __version__,
-        'version_info': __version_info__,
-        'title': __title__,
-        'project_name': __project_name__,
-        'author': __author__,
-        'author_email': __author_email__,
-        'organization': __organization__,
-        'copyright': __copyright__,
-        'license': __license__,
-        'description': __description__,
-        'url': __url__,
-        'repository': __repository__,
-        'documentation': __documentation_url__,
-        'issues': __issues_url__,
-        'python_requires': __python_requires__,
-        'platforms': __platforms__,
+        "version": __version__,
+        "version_info": __version_info__,
+        "title": __title__,
+        "project_name": __project_name__,
+        "author": __author__,
+        "author_email": __author_email__,
+        "organization": __organization__,
+        "copyright": __copyright__,
+        "license": __license__,
+        "description": __description__,
+        "url": __url__,
+        "repository": __repository__,
+        "documentation": __documentation_url__,
+        "issues": __issues_url__,
+        "python_requires": __python_requires__,
+        "platforms": __platforms__,
     }
 
 
@@ -114,19 +114,18 @@ USER_AGENT = f"{__project_name__}/{__version__}"
 FULL_VERSION_INFO = f"{__title__} v{__version__} ({__organization__})"
 
 __all__ = [
-    '__version__',
-    '__version_info__',
-    '__title__',
-    '__author__',
-    '__copyright__',
-    '__license__',
-    '__url__',
-    'version_string',
-    'full_version_string',
-    'version_tuple',
-    'metadata_dict',
-    'VERSION_STRING',
-    'USER_AGENT',
-    'FULL_VERSION_INFO',
+    "__version__",
+    "__version_info__",
+    "__title__",
+    "__author__",
+    "__copyright__",
+    "__license__",
+    "__url__",
+    "version_string",
+    "full_version_string",
+    "version_tuple",
+    "metadata_dict",
+    "VERSION_STRING",
+    "USER_AGENT",
+    "FULL_VERSION_INFO",
 ]
-

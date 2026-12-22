@@ -9,11 +9,10 @@ TRANSLATIONS = {
         # Window titles and menu items
         "app_title": "RH - WoW Forever Tools Sync",
         "app_description": "RH - WoW Forever Tools Windows Synchronisierungs-Begleiter",
-        
         # Status messages
         "status_not_configured": "Nicht eingerichtet.",
         "status_device_revoked": "Gerätezugriff widerrufen. Bitte erneut koppeln. "
-                                 "Alte Warteschlangen bleiben erhalten und werden nicht automatisch übertragen.",
+        "Alte Warteschlangen bleiben erhalten und werden nicht automatisch übertragen.",
         "status_configured": "Bereit zum Synchronisieren.",
         "status_syncing": "Synchronisiere...",
         "status_paused": "Synchronisierung unterbrochen.",
@@ -23,7 +22,6 @@ TRANSLATIONS = {
         "status_paused_msg": "Pausiert. Ein bereits laufender API-Aufruf kann noch enden.",
         "status_shutting_down": "Herunterfahren; aktive Datei- und API-Zugriffe werden abgeschlossen.",
         "status_paused_last": "Pausiert. Letzter Status: ",
-        
         # Buttons
         "btn_configure": "Konfigurieren",
         "btn_pause": "Pausieren",
@@ -37,9 +35,15 @@ TRANSLATIONS = {
         "btn_disconnect": "Trennen",
         "btn_sync_now": "Jetzt Synchronisieren",
         "queue_title": "Warteschlange",
-        "queue_wait": "Synchronisierung wird angehalten. Eine laufende Anfrage darf erst abgeschlossen werden.",
-        "queue_help": "Wähle einen Eintrag und bearbeite seine JSON-Felder. Archivierte Einträge sind schreibgeschützt. "
-                      "Solange dieses Fenster geöffnet ist, wird nicht synchronisiert.",
+        "queue_wait": (
+            "Synchronisierung wird angehalten. "
+            "Eine laufende Anfrage darf erst abgeschlossen werden."
+        ),
+        "queue_help": (
+            "Wähle einen Eintrag und bearbeite seine JSON-Felder. "
+            "Archivierte Einträge sind schreibgeschützt. "
+            "Solange dieses Fenster geöffnet ist, wird nicht synchronisiert."
+        ),
         "queue_addon": "Addon",
         "queue_status": "Status",
         "queue_description": "Aufgabe / Charakter",
@@ -48,17 +52,15 @@ TRANSLATIONS = {
         "queue_save": "Änderung speichern",
         "queue_discard": "Ungespeicherte Änderungen verwerfen?",
         "queue_confirm": "Die ursprüngliche Anfrage wird archiviert und eine neue Anfrage erstellt. "
-                         "Eine möglicherweise bereits erfolgte Serververarbeitung kann zu Konflikten oder "
-                         "doppelten Daten führen. SavedVariables werden nicht geändert. Fortfahren?",
+        "Eine möglicherweise bereits erfolgte Serververarbeitung kann zu Konflikten oder "
+        "doppelten Daten führen. SavedVariables werden nicht geändert. Fortfahren?",
         "queue_saved": "Änderung vorgemerkt. Beim Schließen gilt wieder der vorherige Sync-Status.\n"
-                       "Datenbank-Backup: {}",
-        
+        "Datenbank-Backup: {}",
         # Messages
         "msg_select_forever_folder": "Wähle deinen '_forever_' Ordner (oder Game Edition Ordner)",
         "msg_api_url": "Web API Base URL (z.B. https://api.example.com)",
         "msg_pairing_code": "Pairing Code vom Web Portal",
         "msg_connection_string": "Verbindungs-String (kopiere ins Spiel)",
-        
         # Errors
         "err_title": "RH - WoW Forever Tools Sync",
         "err_select_folder": "Wähle bitte einen '_forever_' Ordner",
@@ -73,14 +75,12 @@ TRANSLATIONS = {
         "err_invalid_code": "Ein sechsstelliger Pairing-Code ist erforderlich",
         "err_missing_config": "Fehlende Companion-Konfiguration",
         "err_inbox_changed": "Konfigurierter Inbox-Pfad hat sich geändert",
-        
         # Menus
         "menu_show": "Anzeigen",
         "menu_pause": "Pausieren/Fortsetzen",
         "menu_resume": "Fortsetzen",
         "menu_configure": "Konfigurieren",
         "menu_exit": "Beenden",
-        
         # Configuration
         "config_title": "RH - WoW Forever Tools Sync - Konfiguration",
         "config_addon": "Addon",
@@ -90,7 +90,6 @@ TRANSLATIONS = {
         "config_pair_code": "Pairing Code",
         "config_connection": "Verbindungs-String",
         "config_language": "Sprache",
-        
         # UI Elements
         "label_addon_info": "Addon-Informationen",
         "label_addon_name": "Addon Name:",
@@ -105,26 +104,29 @@ TRANSLATIONS = {
         "label_select_account": "WoW-Accountordner",
         "label_in_game_activation": "In-Game-Aktivierung",
         "label_reload": "Dann /reload eingeben",
-        "label_web_import": "Web-Änderungen werden bei geschlossenem WoW direkt importiert; andernfalls wartet der Import",
-        "label_check_frequency": "Grün: synchronisiert. Gelb: wartet/pausiert. Rot: Fehler. Gespeicherte Datei wird alle 2 Sekunden überprüft; Web-Änderungen alle 30 Sekunden.",
+        "label_web_import": (
+            "Web-Änderungen werden bei geschlossenem WoW direkt importiert; andernfalls wartet der Import"
+        ),
+        "label_check_frequency": (
+            "Grün: synchronisiert. Gelb: wartet/pausiert. Rot: Fehler. "
+            "Gespeicherte Datei wird alle 2 Sekunden überprüft; "
+            "Web-Änderungen alle 30 Sekunden."
+        ),
         "label_no_direct_save": "SavedVariables werden nur bei geschlossenem WoW und mit Backup geändert.",
         "label_disable": "Zum Deaktivieren",
         "label_disable_instruction": "/rhaddonSync off, /reload eingeben und dieses Tool beenden",
         "label_exit_tool": "",
         "label_revoke": "Geräte-Zugriff auf der Website widerrufen falls nötig.",
         "label_config_location": "Lokale Konfiguration, Warteschlange und Logs",
-        
         # Addon selection
         "label_select_addons": "Addons zum Synchronisieren",
         "msg_select_folder_first": "Bitte wähle zuerst einen Ordner aus",
-        
         # Notifications
         "notify_configured": "Konfiguration abgeschlossen",
         "notify_synced": "Synchronisierung abgeschlossen",
         "notify_sync_error": "Synchronisierungsfehler: {}",
         "notify_connection_lost": "Verbindung zum Server unterbrochen",
         "notify_connection_restored": "Verbindung wiederhergestellt",
-        
         # Consent
         "consent_text": "Synchronisiere alle bekannten Charaktere dieses WoW-Kontos und ihre Daten.",
     },
@@ -132,11 +134,10 @@ TRANSLATIONS = {
         # Window titles and menu items
         "app_title": "RH - WoW Forever Tools Sync",
         "app_description": "RH - WoW Forever Tools Windows sync companion",
-        
         # Status messages
         "status_not_configured": "Not configured.",
         "status_device_revoked": "Device access revoked. Please pair again. "
-                                 "Previous queues are preserved and are not transferred automatically.",
+        "Previous queues are preserved and are not transferred automatically.",
         "status_configured": "Ready to sync.",
         "status_syncing": "Syncing...",
         "status_paused": "Sync paused.",
@@ -146,7 +147,6 @@ TRANSLATIONS = {
         "status_paused_msg": "Paused. An active API call may still finish.",
         "status_shutting_down": "Shutting down; completing active file access/API calls.",
         "status_paused_last": "Paused. Last state: ",
-        
         # Buttons
         "btn_configure": "Configure",
         "btn_pause": "Pause",
@@ -162,7 +162,7 @@ TRANSLATIONS = {
         "queue_title": "Queue",
         "queue_wait": "Stopping synchronization. An active request must finish first.",
         "queue_help": "Select an entry and edit its JSON fields. Archived entries are read-only. "
-                      "Synchronization is stopped while this window is open.",
+        "Synchronization is stopped while this window is open.",
         "queue_addon": "Addon",
         "queue_status": "Status",
         "queue_description": "Task / character",
@@ -171,17 +171,14 @@ TRANSLATIONS = {
         "queue_save": "Save changes",
         "queue_discard": "Discard unsaved changes?",
         "queue_confirm": "The original request will be archived and a new request created. "
-                         "An earlier server-side success may cause conflicts or duplicate data. "
-                         "SavedVariables are not changed. Continue?",
-        "queue_saved": "Change queued. Closing this window restores the previous sync state.\n"
-                       "Database backup: {}",
-        
+        "An earlier server-side success may cause conflicts or duplicate data. "
+        "SavedVariables are not changed. Continue?",
+        "queue_saved": "Change queued. Closing this window restores the previous sync state.\nDatabase backup: {}",
         # Messages
         "msg_select_forever_folder": "Select your '_forever_' folder (or game edition folder)",
         "msg_api_url": "Web API base URL (e.g. https://api.example.com)",
         "msg_pairing_code": "Pairing code from web portal",
         "msg_connection_string": "Connection string (paste in-game)",
-        
         # Errors
         "err_title": "RH - WoW Forever Tools Sync",
         "err_select_folder": "Please select a '_forever_' folder",
@@ -196,14 +193,12 @@ TRANSLATIONS = {
         "err_invalid_code": "A six-digit pairing code is required",
         "err_missing_config": "Missing companion configuration",
         "err_inbox_changed": "Configured inbox path changed",
-        
         # Menus
         "menu_show": "Show",
         "menu_pause": "Pause / Resume",
         "menu_resume": "Resume",
         "menu_configure": "Configure",
         "menu_exit": "Exit",
-        
         # Configuration
         "config_title": "RH - WoW Forever Tools Sync - Configuration",
         "config_addon": "Addon",
@@ -213,7 +208,6 @@ TRANSLATIONS = {
         "config_pair_code": "Pairing Code",
         "config_connection": "Connection String",
         "config_language": "Language",
-        
         # UI Elements
         "label_addon_info": "Addon Information",
         "label_addon_name": "Addon Name:",
@@ -228,26 +222,27 @@ TRANSLATIONS = {
         "label_select_account": "WoW account folder",
         "label_in_game_activation": "In-game activation",
         "label_reload": "Then /reload",
-        "label_web_import": "Web changes are imported directly while WoW is closed; otherwise the import waits",
-        "label_check_frequency": "Green: synced. Yellow: waiting/paused. Red: error. Saved file is checked every 2 seconds; web changes every 30 seconds.",
+        "label_web_import": ("Web changes are imported directly while WoW is closed; otherwise the import waits"),
+        "label_check_frequency": (
+            "Green: synced. Yellow: waiting/paused. Red: error. "
+            "Saved file is checked every 2 seconds; "
+            "web changes every 30 seconds."
+        ),
         "label_no_direct_save": "SavedVariables are changed only while WoW is closed and with a backup.",
         "label_disable": "To disable",
         "label_disable_instruction": "/rhaddonSync off, /reload and exit this tool",
         "label_exit_tool": "",
         "label_revoke": "Revoke device access on the website if needed.",
         "label_config_location": "Local config, queue and logs",
-        
         # Addon selection
         "label_select_addons": "Addons to sync",
         "msg_select_folder_first": "Please select a folder first",
-        
         # Notifications
         "notify_configured": "Configuration complete",
         "notify_synced": "Sync complete",
         "notify_sync_error": "Sync error: {}",
         "notify_connection_lost": "Connection to server lost",
         "notify_connection_restored": "Connection restored",
-        
         # Consent
         "consent_text": "Sync all known characters of this WoW account and their data.",
     },
@@ -256,29 +251,29 @@ TRANSLATIONS = {
 
 class I18n:
     """Simple internationalization manager."""
-    
+
     def __init__(self, language: Language = "en"):
         self.language = language
         self.translations = TRANSLATIONS.get(language, TRANSLATIONS["en"])
-    
+
     def set_language(self, language: Language) -> None:
         """Set the active language."""
         self.language = language
         self.translations = TRANSLATIONS.get(language, TRANSLATIONS["en"])
-    
+
     def t(self, key: str, *args, **kwargs) -> str:
         """Translate a key to the active language.
-        
+
         Args:
             key: Translation key
             *args: Positional format arguments
             **kwargs: Keyword format arguments
-        
+
         Returns:
             Translated string with formatting applied
         """
         text = self.translations.get(key, key)
-        
+
         # Apply formatting if arguments provided
         if args:
             try:
@@ -290,9 +285,9 @@ class I18n:
                 return text.format(**kwargs)
             except KeyError:
                 return text
-        
+
         return text
-    
+
     def get_available_languages(self) -> dict[str, str]:
         """Get available languages."""
         return {

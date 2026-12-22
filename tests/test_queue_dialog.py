@@ -33,9 +33,11 @@ class QueueDialogLifecycleTest(unittest.TestCase):
     def test_editor_waits_for_worker_to_stop_before_accessing_queue(self):
         window = MagicMock()
         window.winfo_exists.return_value = True
-        with (patch.object(tray.tk, "Toplevel", return_value=window),
-              patch.object(tray.tk, "Label"),
-              patch("rh_wow_forever_sync.ui.queue_dialog.QueueDialog") as dialog):
+        with (
+            patch.object(tray.tk, "Toplevel", return_value=window),
+            patch.object(tray.tk, "Label"),
+            patch("rh_wow_forever_sync.ui.queue_dialog.QueueDialog") as dialog,
+        ):
             self.app.show_queue()
             self.assertTrue(self.app.maintenance)
             self.assertTrue(self.app.stop.is_set())
@@ -56,9 +58,11 @@ class QueueDialogLifecycleTest(unittest.TestCase):
     def test_closing_while_worker_is_busy_waits_before_restart(self):
         window = MagicMock()
         window.winfo_exists.return_value = True
-        with (patch.object(tray.tk, "Toplevel", return_value=window),
-              patch.object(tray.tk, "Label"),
-              patch("rh_wow_forever_sync.ui.queue_dialog.QueueDialog") as dialog):
+        with (
+            patch.object(tray.tk, "Toplevel", return_value=window),
+            patch.object(tray.tk, "Label"),
+            patch("rh_wow_forever_sync.ui.queue_dialog.QueueDialog") as dialog,
+        ):
             self.app.show_queue()
             close = window.protocol.call_args.args[1]
             callback = window.after.call_args.args[1]

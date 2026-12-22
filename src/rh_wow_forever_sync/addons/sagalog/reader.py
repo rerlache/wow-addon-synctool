@@ -85,8 +85,7 @@ class Reader:
             quote = self.source[self.pos]
             self.pos += 1
             output = bytearray()
-            escapes = {97: 7, 98: 8, 102: 12, 110: 10, 114: 13, 116: 9, 118: 11,
-                       92: 92, 34: 34, 39: 39}
+            escapes = {97: 7, 98: 8, 102: 12, 110: 10, 114: 13, 116: 9, 118: 11, 92: 92, 34: 34, 39: 39}
             while self.pos < len(self.source):
                 char = self.source[self.pos]
                 self.pos += 1
@@ -102,7 +101,7 @@ class Reader:
                     if 48 <= char <= 57:
                         digits = bytes([char])
                         while len(digits) < 3 and self.pos < len(self.source) and 48 <= self.source[self.pos] <= 57:
-                            digits += self.source[self.pos:self.pos + 1]
+                            digits += self.source[self.pos : self.pos + 1]
                             self.pos += 1
                         char = int(digits)
                         if char > 255:
@@ -180,13 +179,26 @@ def literal(value: Any, depth: int = 0) -> str:
     if type(value) is bool:
         return "true" if value else "false"
     if isinstance(value, str):
-        return '"' + "".join(chr(byte) if 32 <= byte < 127 and byte not in (34, 92)
-                             else f"\\{byte:03d}" for byte in value.encode("utf-8")) + '"'
+        return (
+            '"'
+            + "".join(
+                chr(byte) if 32 <= byte < 127 and byte not in (34, 92) else f"\\{byte:03d}"
+                for byte in value.encode("utf-8")
+            )
+            + '"'
+        )
     if type(value) in (float, int) and -MAX_NUMBER <= value <= MAX_NUMBER:
         return repr(value)
     if isinstance(value, list):
         return "{" + ",".join(literal(item, depth + 1) for item in value) + "}"
     if isinstance(value, dict):
-        return "{" + ",".join(f"[{literal(key, depth + 1)}]={literal(item, depth + 1)}"
-                              for key, item in value.items() if item is not None) + "}"
+        return (
+            "{"
+            + ",".join(
+                f"[{literal(key, depth + 1)}]={literal(item, depth + 1)}"
+                for key, item in value.items()
+                if item is not None
+            )
+            + "}"
+        )
     raise LuaDataError(f"Unsupported import value: {type(value).__name__}")

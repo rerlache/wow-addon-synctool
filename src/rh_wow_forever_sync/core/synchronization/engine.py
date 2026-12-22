@@ -1,7 +1,7 @@
 """Durable, single-device SagaLog v2 sync."""
 
-import hashlib
 import csv
+import hashlib
 import http.client
 import io
 import json
@@ -50,8 +50,14 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 class Api:
     def __init__(self, base: str, connection: str = "", token: str = ""):
         parsed = urllib.parse.urlsplit(base)
-        if (parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password
-                or parsed.query or parsed.fragment):
+        if (
+            parsed.scheme != "https"
+            or not parsed.hostname
+            or parsed.username
+            or parsed.password
+            or parsed.query
+            or parsed.fragment
+        ):
             raise SyncError("An HTTPS API base URL without credentials/query/fragment is required")
         if connection and not GUID.fullmatch(connection):
             raise SyncError("Invalid connection GUID")
@@ -67,8 +73,7 @@ class Api:
         data = None if body is None else json.dumps(body, ensure_ascii=False, allow_nan=False).encode("utf-8")
         if data is not None and len(data) > 1_000_000:
             raise SyncError("API request exceeds 1 MB")
-        headers = {"Accept": "application/json", "Content-Type": "application/json",
-                   "User-Agent": "SagaLogSync/1.0"}
+        headers = {"Accept": "application/json", "Content-Type": "application/json", "User-Agent": "SagaLogSync/1.0"}
         if not pairing:
             headers["Authorization"] = f"Bearer {self.token}"
         request = urllib.request.Request(self.base + path, data=data, headers=headers, method=method)
@@ -117,8 +122,12 @@ def require_wow_stopped() -> None:
         raise SyncError("Windows process enumeration is required before writing the addon inbox")
     try:
         result = subprocess.run(
-            ["tasklist.exe", "/FO", "CSV", "/NH"], capture_output=True, text=True,
-            check=True, timeout=15, creationflags=subprocess.CREATE_NO_WINDOW,
+            ["tasklist.exe", "/FO", "CSV", "/NH"],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=15,
+            creationflags=subprocess.CREATE_NO_WINDOW,
         )
         rows = list(csv.reader(io.StringIO(result.stdout)))
     except (OSError, subprocess.SubprocessError, csv.Error) as error:
@@ -182,17 +191,28 @@ def import_saved_inbox(path: Path, inbox: dict, account_id: str, connection_id: 
 def _import_saved_inbox(path: Path, inbox: dict, account_id: str, connection_id: str) -> None:
     original = path.read_bytes()
     db = Reader(original).assignment(b"SagaLogDB")
-    if (type(db.get("schemaVersion")) is not int or db["schemaVersion"] < 2
-            or db.get("syncAccountId") != account_id or db.get("syncConnectionId") != connection_id
-            or not isinstance(db.get("chars"), dict)
-            or inbox.get("accountId") != account_id or inbox.get("connectionId") != connection_id):
+    if (
+        type(db.get("schemaVersion")) is not int
+        or db["schemaVersion"] < 2
+        or db.get("syncAccountId") != account_id
+        or db.get("syncConnectionId") != connection_id
+        or not isinstance(db.get("chars"), dict)
+        or inbox.get("accountId") != account_id
+        or inbox.get("connectionId") != connection_id
+    ):
         raise SyncError("SavedVariables or inbox do not match the selected account and connection")
     batch = inbox.get("batchId")
     through = inbox.get("through")
     entries = inbox.get("entries")
-    if (inbox.get("version") != 2 or not isinstance(batch, str) or not GUID.fullmatch(batch)
-            or type(through) is not int or through < 1
-            or not isinstance(entries, list) or len(entries) > 100):
+    if (
+        inbox.get("version") != 2
+        or not isinstance(batch, str)
+        or not GUID.fullmatch(batch)
+        or type(through) is not int
+        or through < 1
+        or not isinstance(entries, list)
+        or len(entries) > 100
+    ):
         raise SyncError("Invalid pending import batch")
     previous_through = db.get("syncThrough", 0)
     if type(previous_through) is not int or through <= previous_through:
@@ -217,23 +237,33 @@ def _import_saved_inbox(path: Path, inbox: dict, account_id: str, connection_id:
         if not isinstance(entry, dict):
             raise SyncError("Invalid pending import entry")
         task_id, char_key = entry.get("id"), entry.get("charKey")
-        if (not isinstance(task_id, str) or not GUID.fullmatch(task_id) or task_id in seen
-                or not isinstance(char_key, str) or char_key not in db["chars"]
-                or type(entry.get("deleted")) is not bool):
+        if (
+            not isinstance(task_id, str)
+            or not GUID.fullmatch(task_id)
+            or task_id in seen
+            or not isinstance(char_key, str)
+            or char_key not in db["chars"]
+            or type(entry.get("deleted")) is not bool
+        ):
             raise SyncError("Invalid or duplicate pending import entry")
         seen.add(task_id)
         current = tasks.get(task_id)
         expected = Reader(literal(entry.get("expected")).encode("ascii")).value()
-        if (not lua_equal(current[3] if current else None, expected)
-                or (current and (current[0] != char_key or current[1] != entry.get("expectedLocation")))):
+        if not lua_equal(current[3] if current else None, expected) or (
+            current and (current[0] != char_key or current[1] != entry.get("expectedLocation"))
+        ):
             raise SyncError("Import conflict: local task changed; no SavedVariables were modified")
         task = entry.get("task")
         if not entry["deleted"]:
-            if (not isinstance(task, dict) or task.get("syncId") != task_id
-                    or task.get("type") not in TYPES or not isinstance(task.get("text"), str)
-                    or type(task.get("done")) is not bool
-                    or entry.get("location") not in ("active", "history")
-                    or (entry["location"] == "history" and not task["done"])):
+            if (
+                not isinstance(task, dict)
+                or task.get("syncId") != task_id
+                or task.get("type") not in TYPES
+                or not isinstance(task.get("text"), str)
+                or type(task.get("done")) is not bool
+                or entry.get("location") not in ("active", "history")
+                or (entry["location"] == "history" and not task["done"])
+            ):
                 raise SyncError("Invalid pending import task")
             task = Reader(literal(task).encode("ascii")).value()
         changes.append((entry, current, task))
@@ -258,9 +288,7 @@ def _import_saved_inbox(path: Path, inbox: dict, account_id: str, connection_id:
                 items.insert(index, task)
             else:
                 items.append(task)
-            db["chars"][entry["charKey"]][entry["location"]] = {
-                i: item for i, item in enumerate(items, 1)
-            }
+            db["chars"][entry["charKey"]][entry["location"]] = {i: item for i, item in enumerate(items, 1)}
     db["syncThrough"] = through
     db["syncReceipt"] = {"batchId": batch, "accepted": True, "through": through}
     source = "SagaLogDB = " + literal(db) + "\n"
@@ -284,18 +312,29 @@ class Store:
         self.db.execute("PRAGMA synchronous=FULL")
         self.db.execute("CREATE TABLE IF NOT EXISTS state (id INTEGER PRIMARY KEY CHECK(id=1), body TEXT NOT NULL)")
         row = self.db.execute("SELECT body FROM state WHERE id=1").fetchone()
-        self.state = json.loads(row[0]) if row else {
-            "binding": binding, "base": {}, "outbox": None, "pending": None,
-            "charactersHash": None, "conflict": None, "ackThrough": 0,
-        }
+        self.state = (
+            json.loads(row[0])
+            if row
+            else {
+                "binding": binding,
+                "base": {},
+                "outbox": None,
+                "pending": None,
+                "charactersHash": None,
+                "conflict": None,
+                "ackThrough": 0,
+            }
+        )
         if self.state["binding"] != binding:
             self.db.close()
             raise SyncError("Local queue belongs to another account, device or installation")
 
     def save(self) -> None:
         with self.db:
-            self.db.execute("INSERT OR REPLACE INTO state(id,body) VALUES(1,?)",
-                            (json.dumps(self.state, ensure_ascii=False, allow_nan=False),))
+            self.db.execute(
+                "INSERT OR REPLACE INTO state(id,body) VALUES(1,?)",
+                (json.dumps(self.state, ensure_ascii=False, allow_nan=False),),
+            )
 
     def close(self) -> None:
         self.db.close()
@@ -307,8 +346,14 @@ def content(task: dict) -> dict:
 
 def addon_task(task: dict) -> dict:
     raw = deepcopy(task["payload"])
-    raw.update(syncId=task["id"], type=task["type"], text=task["text"], details=task["details"],
-               tags=task["tags"], done=task["done"])
+    raw.update(
+        syncId=task["id"],
+        type=task["type"],
+        text=task["text"],
+        details=task["details"],
+        tags=task["tags"],
+        done=task["done"],
+    )
     raw.pop("completedAt", None)
     if task["completedAt"] is not None:
         raw["completedAt"] = task["completedAt"]
@@ -318,20 +363,39 @@ def addon_task(task: dict) -> dict:
 def validate_remote(task: Any) -> dict:
     if not isinstance(task, dict) or set(FIELDS + ("id", "revision", "deleted")) - set(task):
         raise SyncError("Incomplete task from API")
-    if (not isinstance(task["id"], str) or not GUID.fullmatch(task["id"])
-            or not isinstance(task["characterId"], str) or not GUID.fullmatch(task["characterId"])
-            or type(task["revision"]) is not int or task["revision"] < 1
-            or type(task["deleted"]) is not bool or not isinstance(task["type"], str) or task["type"] not in TYPES
-            or not isinstance(task["payload"], dict)
-            or not isinstance(task["text"], str) or not task["text"].strip() or len(task["text"]) > 2000
-            or not isinstance(task["details"], str) or len(task["details"]) > 2000
-            or not isinstance(task["tags"], list) or not all(isinstance(tag, str) and tag.strip() for tag in task["tags"])
-            or type(task["done"]) is not bool or task["location"] not in ("active", "history")
-            or (task["location"] == "history" and not task["done"])
-            or (task["completedAt"] is not None and (
-                not isinstance(task["completedAt"], str) or not task["completedAt"].strip() or len(task["completedAt"]) > 32))):
+    if (
+        not isinstance(task["id"], str)
+        or not GUID.fullmatch(task["id"])
+        or not isinstance(task["characterId"], str)
+        or not GUID.fullmatch(task["characterId"])
+        or type(task["revision"]) is not int
+        or task["revision"] < 1
+        or type(task["deleted"]) is not bool
+        or not isinstance(task["type"], str)
+        or task["type"] not in TYPES
+        or not isinstance(task["payload"], dict)
+        or not isinstance(task["text"], str)
+        or not task["text"].strip()
+        or len(task["text"]) > 2000
+        or not isinstance(task["details"], str)
+        or len(task["details"]) > 2000
+        or not isinstance(task["tags"], list)
+        or not all(isinstance(tag, str) and tag.strip() for tag in task["tags"])
+        or type(task["done"]) is not bool
+        or task["location"] not in ("active", "history")
+        or (task["location"] == "history" and not task["done"])
+        or (
+            task["completedAt"] is not None
+            and (
+                not isinstance(task["completedAt"], str)
+                or not task["completedAt"].strip()
+                or len(task["completedAt"]) > 32
+            )
+        )
+    ):
         raise SyncError("Invalid task from API")
     payload = task["payload"]
+
     def positive(value: Any) -> bool:
         return type(value) is int and 0 < value <= 2147483647
 
@@ -347,10 +411,14 @@ def validate_remote(task: Any) -> dict:
         "level": lambda: positive(payload.get("level")),
         "prof": lambda: text(payload.get("prof"), 200) and positive(payload.get("rank")),
         "rep": lambda: (positive(payload.get("faction")) or text(payload.get("faction"), 200))
-            and type(payload.get("standing")) is int and 1 <= payload["standing"] <= 8,
-        "boss": lambda: positive(payload.get("npcID")) or (
-            isinstance(payload.get("npcID"), list) and 1 <= len(payload["npcID"]) <= 100
-            and all(positive(value) for value in payload["npcID"])),
+        and type(payload.get("standing")) is int
+        and 1 <= payload["standing"] <= 8,
+        "boss": lambda: positive(payload.get("npcID"))
+        or (
+            isinstance(payload.get("npcID"), list)
+            and 1 <= len(payload["npcID"]) <= 100
+            and all(positive(value) for value in payload["npcID"])
+        ),
     }
     if not valid[task["type"]]() or len(json.dumps(payload).encode()) > 65536:
         raise SyncError("Invalid type-specific task payload from API")
@@ -375,18 +443,24 @@ def local_snapshot(db: dict, character_ids: dict[str, str]) -> tuple[dict, dict]
                     raise SyncError("Unsupported addon task type or missing text")
                 tags = array(raw["tags"]) if "tags" in raw else ([raw["tag"]] if raw.get("tag") else [])
                 tasks[sync_id] = dict(
-                    characterId=character_ids[char_key], type=raw["type"], text=raw["text"],
-                    details=raw.get("details", ""), tags=tags,
+                    characterId=character_ids[char_key],
+                    type=raw["type"],
+                    text=raw["text"],
+                    details=raw.get("details", ""),
+                    tags=tags,
                     payload=json_data({key: value for key, value in raw.items() if key not in CANONICAL}),
-                    location=location, done=raw.get("done", False), completedAt=raw.get("completedAt"),
+                    location=location,
+                    done=raw.get("done", False),
+                    completedAt=raw.get("completedAt"),
                 )
                 raw_tasks[sync_id] = {"task": json_data(raw), "location": location, "charKey": char_key}
     return tasks, raw_tasks
 
 
 class Engine:
-    def __init__(self, api: Api, store: Store, saved: Path, inbox: Path, account_id: str,
-                 stop: threading.Event | None = None):
+    def __init__(
+        self, api: Api, store: Store, saved: Path, inbox: Path, account_id: str, stop: threading.Event | None = None
+    ):
         self.api, self.store = api, store
         self.saved, self.inbox, self.account_id = saved, inbox, account_id
         self.stop = stop
@@ -403,15 +477,20 @@ class Engine:
         for key, char in db["chars"].items():
             if not isinstance(key, str) or not isinstance(char, dict):
                 raise SyncError("Invalid character data")
-            entries.append(dict(
-                guid=char.get("guid"), legacyKey=None if char.get("guid") else key,
-                name=char.get("name", key), ruleset=None, consented=True,
-            ))
+            entries.append(
+                dict(
+                    guid=char.get("guid"),
+                    legacyKey=None if char.get("guid") else key,
+                    name=char.get("name", key),
+                    ruleset=None,
+                    consented=True,
+                )
+            )
         digest = hashlib.sha256(json.dumps(entries, sort_keys=True).encode()).hexdigest()
         if digest != self.store.state["charactersHash"]:
             for offset in range(0, len(entries), 100):
                 self.check_stopping()
-                self.api.call("POST", "characters", {"characters": entries[offset:offset + 100]})
+                self.api.call("POST", "characters", {"characters": entries[offset : offset + 100]})
             self.store.state["charactersHash"] = digest
             self.store.save()
         result, cursor = {}, None
@@ -446,8 +525,11 @@ class Engine:
         except ApiError as error:
             if error.code != "SYNC_CONFLICT":
                 raise
-            state["conflict"] = {"taskId": request["taskId"], "request": request,
-                                 "conflictId": error.response["conflictId"]}
+            state["conflict"] = {
+                "taskId": request["taskId"],
+                "request": request,
+                "conflictId": error.response["conflictId"],
+            }
             state["outbox"] = None
             self.store.save()
             raise SyncError("Sync conflict: resolve it on the website; no local task was overwritten") from None
@@ -460,8 +542,12 @@ class Engine:
     def cycle(self) -> str:
         self.check_stopping()
         db = read_saved(self.saved)
-        if (type(db.get("schemaVersion")) is not int or db["schemaVersion"] < 2
-                or db.get("syncAccountId") != self.account_id or not isinstance(db.get("chars"), dict)):
+        if (
+            type(db.get("schemaVersion")) is not int
+            or db["schemaVersion"] < 2
+            or db.get("syncAccountId") != self.account_id
+            or not isinstance(db.get("chars"), dict)
+        ):
             raise SyncError("Wrong account or outdated/incomplete SavedVariables; update addon and /reload")
         if db.get("syncConnectionId") != self.api.connection:
             raise SyncError("Enable this connection in the addon and /reload: /sagalogsync " + self.api.connection)
@@ -515,8 +601,9 @@ class Engine:
         if conflict:
             request = conflict["request"]
             imported = state["base"].get(conflict["taskId"])
-            resolution_imported = (conflict.get("resolution") and imported
-                                   and imported["revision"] >= conflict["resolution"]["revision"])
+            resolution_imported = (
+                conflict.get("resolution") and imported and imported["revision"] >= conflict["resolution"]["revision"]
+            )
             if not resolution_imported and local.get(conflict["taskId"]) != request.get("task"):
                 updated = dict(request, requestId=str(uuid.uuid4()), deleted=conflict["taskId"] not in local)
                 updated.pop("task", None)
@@ -531,8 +618,11 @@ class Engine:
                     raise SyncError("Sync conflict pending: resolve it on the website before continuing")
                 conflict["resolution"] = validate_remote(status["task"])
                 conflict["sequence"] = status["sequence"]
-            if (conflict["resolution"]["id"] != conflict["taskId"]
-                    or type(conflict["sequence"]) is not int or conflict["sequence"] < 1):
+            if (
+                conflict["resolution"]["id"] != conflict["taskId"]
+                or type(conflict["sequence"]) is not int
+                or conflict["sequence"] < 1
+            ):
                 raise SyncError("Invalid API conflict resolution")
             self.store.save()
         if not conflict:
@@ -544,8 +634,12 @@ class Engine:
                     continue
                 if not is_deleted and previous and not previous["deleted"] and content(previous) == local[sync_id]:
                     continue
-                request = dict(requestId=str(uuid.uuid4()), taskId=sync_id,
-                               baseRevision=previous["revision"] if previous else 0, deleted=is_deleted)
+                request = dict(
+                    requestId=str(uuid.uuid4()),
+                    taskId=sync_id,
+                    baseRevision=previous["revision"] if previous else 0,
+                    deleted=is_deleted,
+                )
                 if not is_deleted:
                     request["task"] = local[sync_id]
                 state["outbox"] = request
@@ -579,14 +673,25 @@ class Engine:
             if task["characterId"] not in reverse:
                 raise SyncError("Web task belongs to a character not present in the selected account")
             current = raw.get(sync_id)
-            entries.append(dict(
-                id=sync_id, charKey=reverse[task["characterId"]], deleted=task["deleted"],
-                location=task["location"], task=addon_task(task),
-                expected=current["task"] if current else None,
-                expectedLocation=current["location"] if current else None,
-            ))
-        inbox = dict(version=2, accountId=self.account_id, connectionId=self.api.connection,
-                     batchId=str(uuid.uuid4()), through=through, entries=entries)
+            entries.append(
+                dict(
+                    id=sync_id,
+                    charKey=reverse[task["characterId"]],
+                    deleted=task["deleted"],
+                    location=task["location"],
+                    task=addon_task(task),
+                    expected=current["task"] if current else None,
+                    expectedLocation=current["location"] if current else None,
+                )
+            )
+        inbox = dict(
+            version=2,
+            accountId=self.account_id,
+            connectionId=self.api.connection,
+            batchId=str(uuid.uuid4()),
+            through=through,
+            entries=entries,
+        )
         state["pending"] = {"inbox": inbox, "tasks": list(latest.values())}
         self.store.save()
         if not entries:
