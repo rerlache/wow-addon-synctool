@@ -866,6 +866,8 @@ class Application:
                 else:
                     size_mb = max(1, release.executable.size // (1024 * 1024))
                     message = f"Update available: v{release.tag[1:]} ({size_mb} MB)"
+                    if release.checksums is None:
+                        message += " - SHA256SUMS.txt missing; automatic download unavailable"
                     self.latest_release = release
                 self.update_status = message
                 if status_label is not None:
@@ -1010,7 +1012,9 @@ class Application:
         ).pack(anchor="w", padx=16, pady=8)
         update_status = tk.StringVar(value=self.update_status)
         tk.Label(updates, text="Current: v" + VERSION, fg=TEXT_PRIMARY, bg=BG_PRIMARY).pack(anchor="w", padx=16, pady=4)
-        tk.Label(updates, textvariable=update_status, fg=ACCENT_GOLD, bg=BG_PRIMARY).pack(anchor="w", padx=16, pady=4)
+        tk.Label(
+            updates, textvariable=update_status, fg=ACCENT_GOLD, bg=BG_PRIMARY, wraplength=650, justify="left"
+        ).pack(anchor="w", padx=16, pady=4)
         tk.Label(
             updates,
             text=f"Channel: {'Beta' if values['updates']['beta_access'] else 'Stable'}",
@@ -1250,7 +1254,9 @@ class Application:
             fg=TEXT_PRIMARY,
             bg=BG_PRIMARY,
         ).pack(anchor="w", padx=16, pady=4)
-        tk.Label(about, textvariable=about_status, fg=TEXT_PRIMARY, bg=BG_PRIMARY).pack(anchor="w", padx=16, pady=4)
+        tk.Label(
+            about, textvariable=about_status, fg=TEXT_PRIMARY, bg=BG_PRIMARY, wraplength=650, justify="left"
+        ).pack(anchor="w", padx=16, pady=4)
         tk.Button(
             about,
             text="Check for Updates",

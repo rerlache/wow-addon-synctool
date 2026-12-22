@@ -176,7 +176,9 @@ older fields.
   language-independent notifications.
 - Updates: automatic update checks, Beta Access warning, download preference
   and update status. No update is installed without a future confirmed
-  installation step.
+  installation step. Releases without `SHA256SUMS.txt` are shown with a warning;
+  verified automatic downloads require that file. Older releases can be viewed
+  under About > Open GitHub Releases.
 - Logging: file logging, log level, size and backup limits, rotation and
   diagnostic export. Tokens and common credential fields are redacted.
 - Game Launcher: direct `Wow.exe` launch or Battle.net launch, duplicate

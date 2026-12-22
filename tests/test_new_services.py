@@ -1,6 +1,8 @@
 import hashlib
 import sys
+from io import BytesIO
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import pytest
@@ -62,11 +64,64 @@ def test_invalid_release_asset_is_rejected():
         updater.select_release([entry], "1.0.0", False)
 
 
+@pytest.mark.parametrize("beta_access", [False, True])
+def test_legacy_stable_release_is_visible_but_download_is_blocked(tmp_path, beta_access):
+    stable, _ = release("v1.0.1")
+    stable["assets"] = [asset for asset in stable["assets"] if asset["name"] != "SHA256SUMS.txt"]
+    candidate, _ = release("v1.0.1-rc.2")
+
+    selected = updater.select_release([candidate, stable], "1.0.1-rc.2", beta_access)
+
+    assert selected.tag == "v1.0.1"
+    assert selected.checksums is None
+    with patch.object(updater, "_download") as download, pytest.raises(updater.UpdateError, match="SHA256SUMS"):
+        updater.download_update(selected, tmp_path)
+    download.assert_not_called()
+    assert not list(tmp_path.iterdir())
+
+
+def test_duplicate_checksums_are_rejected():
+    entry, _ = release("v1.2.0")
+    entry["assets"].append(entry["assets"][1])
+    with pytest.raises(updater.UpdateError, match="exactly one SHA256SUMS.txt"):
+        updater.select_release([entry], "1.0.0", False)
+
+
+def test_update_status_explains_missing_checksum():
+    from rh_wow_forever_sync.ui import tray
+
+    entry, _ = release("v1.0.1")
+    entry["assets"].pop()
+    root = Mock()
+    root.after.side_effect = lambda delay, callback: callback()
+    app = SimpleNamespace(settings={"updates": {"beta_access": True}}, root=root)
+    label = Mock()
+    with (
+        patch.object(tray, "VERSION", "1.0.1-rc.2"),
+        patch.object(updater, "fetch_releases", return_value=[entry]),
+        patch.object(tray.threading, "Thread") as thread,
+    ):
+        thread.side_effect = lambda **kwargs: SimpleNamespace(start=kwargs["target"])
+        tray.Application.check_for_updates(app, label)
+    assert "v1.0.1" in app.update_status
+    assert "SHA256SUMS.txt missing" in app.update_status
+    assert "automatic download unavailable" in app.update_status
+    label.set.assert_called_once_with(app.update_status)
+
+
 def test_github_rate_limit_is_reported():
     session = Mock()
     session.get.return_value.status_code = 403
     with pytest.raises(updater.UpdateError, match="rate limit"):
         updater.fetch_releases(session)
+
+
+def test_fetch_releases_with_system_tls_parser():
+    response = BytesIO(b'[{"tag_name":"v1.0.0"}]')
+    response.status = 200
+    with patch.object(updater, "urlopen", return_value=response):
+        releases = updater.fetch_releases()
+    assert releases == [{"tag_name": "v1.0.0"}]
 
 
 def test_incomplete_download_is_rejected():

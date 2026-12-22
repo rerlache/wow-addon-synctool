@@ -1,11 +1,14 @@
 """GitHub release selection and integrity-checked downloads."""
 
 import hashlib
+import json
 import re
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.error import HTTPError, URLError
 from urllib.parse import urljoin, urlsplit
+from urllib.request import Request, urlopen
 
 import requests
 
@@ -18,6 +21,7 @@ TAG = re.compile(
 DOWNLOAD_HOSTS = {"github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"}
 MAX_EXECUTABLE = 200 * 1024 * 1024
 MAX_CHECKSUMS = 1024 * 1024
+MAX_RELEASES = 16 * 1024 * 1024
 
 
 class UpdateError(ValueError):
@@ -46,7 +50,7 @@ class Release:
     notes: str
     prerelease: bool
     executable: Asset
-    checksums: Asset
+    checksums: Asset | None
 
 
 def _asset(release: dict, tag: str, name: str, limit: int) -> Asset:
@@ -89,16 +93,50 @@ def select_release(releases: list, installed: str, beta_access: bool) -> Release
     notes = release.get("body")
     if notes is not None and not isinstance(notes, str):
         raise UpdateError("Invalid release notes")
+    assets = release.get("assets")
+    if not isinstance(assets, list):
+        raise UpdateError("Release asset list is invalid")
+    has_checksums = any(isinstance(asset, dict) and asset.get("name") == "SHA256SUMS.txt" for asset in assets)
     return Release(
         tag,
         notes or "",
         "-" in tag,
         _asset(release, tag, "RHWoWSync.exe", MAX_EXECUTABLE),
-        _asset(release, tag, "SHA256SUMS.txt", MAX_CHECKSUMS),
+        _asset(release, tag, "SHA256SUMS.txt", MAX_CHECKSUMS) if has_checksums else None,
     )
 
 
 def fetch_releases(session: requests.Session | None = None) -> list:
+    if session is None:
+        releases = []
+        for page in range(1, 21):
+            url = f"{API}?per_page=100&page={page}"
+            request = Request(
+                url,
+                headers={"Accept": "application/vnd.github+json", "User-Agent": "RHWoWSync-Updater"},
+            )
+            try:
+                with urlopen(request, timeout=20) as response:
+                    if response.status in (403, 429):
+                        raise UpdateError("GitHub rate limit or access restriction; try again later")
+                    data = response.read(MAX_RELEASES + 1)
+                    if len(data) > MAX_RELEASES:
+                        raise UpdateError("GitHub releases response exceeds the size limit")
+                    batch = json.loads(data)
+            except HTTPError as error:
+                if error.code in (403, 429):
+                    raise UpdateError("GitHub rate limit or access restriction; try again later") from error
+                raise UpdateError(f"GitHub update check failed (HTTP {error.code})") from error
+            except (URLError, TimeoutError, ValueError) as error:
+                reason = getattr(error, "reason", error)
+                raise UpdateError(f"GitHub update check failed (TLS/network: {reason})") from error
+            if not isinstance(batch, list):
+                raise UpdateError("Invalid GitHub releases response")
+            releases.extend(batch)
+            if len(batch) < 100:
+                return releases
+        raise UpdateError("GitHub release list exceeds the supported page limit")
+
     client = session or requests.Session()
     releases = []
     try:
@@ -126,7 +164,57 @@ def fetch_releases(session: requests.Session | None = None) -> list:
     raise UpdateError("GitHub release list exceeds the supported page limit")
 
 
-def _download(asset: Asset, limit: int, session: requests.Session) -> bytes:
+def _download(asset: Asset, limit: int, session: requests.Session | None = None) -> bytes:
+    if session is None:
+        url = asset.url
+        try:
+            for _ in range(6):
+                parts = urlsplit(url)
+                if (
+                    parts.scheme != "https"
+                    or parts.hostname not in DOWNLOAD_HOSTS
+                    or parts.username
+                    or parts.password
+                ):
+                    raise UpdateError("Untrusted update download URL")
+                request = Request(url, headers={"User-Agent": "RHWoWSync-Updater"})
+                try:
+                    response = urlopen(request, timeout=60)
+                except HTTPError as error:
+                    if error.code in (301, 302, 303, 307, 308):
+                        location = error.headers.get("Location")
+                        if not location:
+                            raise UpdateError("Update redirect has no destination")
+                        url = urljoin(url, location)
+                        continue
+                    raise UpdateError(f"Could not download {asset.name} (HTTP {error.code})") from error
+                with response:
+                    final = urlsplit(response.geturl())
+                    if (
+                        final.scheme != "https"
+                        or final.hostname not in DOWNLOAD_HOSTS
+                        or final.username
+                        or final.password
+                    ):
+                        raise UpdateError("Untrusted update redirect destination")
+                    chunks = []
+                    length = 0
+                    while True:
+                        chunk = response.read(65536)
+                        if not chunk:
+                            break
+                        length += len(chunk)
+                        if length > limit or length > asset.size:
+                            raise UpdateError(f"Download exceeds expected size: {asset.name}")
+                        chunks.append(chunk)
+                    if length != asset.size:
+                        raise UpdateError(f"Incomplete download: {asset.name}")
+                    return b"".join(chunks)
+        except (URLError, TimeoutError) as error:
+            reason = getattr(error, "reason", error)
+            raise UpdateError(f"Could not download {asset.name} (TLS/network: {reason})") from error
+        raise UpdateError("Too many update redirects")
+
     url = asset.url
     try:
         for _ in range(6):
@@ -166,6 +254,8 @@ def _download(asset: Asset, limit: int, session: requests.Session) -> bytes:
 
 
 def download_update(release: Release, directory: Path, session: requests.Session | None = None) -> Path:
+    if release.checksums is None:
+        raise UpdateError(f"Cannot download {release.tag}: SHA256SUMS.txt is missing; use the GitHub release page")
     client = session or requests.Session()
     checksum_data = _download(release.checksums, MAX_CHECKSUMS, client)
     try:
