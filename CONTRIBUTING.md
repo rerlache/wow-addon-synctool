@@ -79,6 +79,9 @@ Build a Windows executable using PyInstaller:
 
 This creates `dist\RHWoWSync.exe`.
 
+The Windows CI validation, release requirements, artifact layout, and manual
+annotated-tag publication process are documented in [RELEASES.md](RELEASES.md).
+
 ## Architecture Decisions
 
 - **Lua Parser**: Custom implementation in `lua_data.py` to avoid external Lua dependencies

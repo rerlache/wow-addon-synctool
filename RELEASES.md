@@ -1,225 +1,97 @@
-# 🚀 Release-Management
+# Release-Prozess
 
-Dieses Dokument erklärt die Release-Strategie für das RH WoW Forever Sync Tool.
+RHWoWSync ist eine eigenständige Windows-Anwendung, kein WoW-Addon. Der
+Release-Prozess veröffentlicht ausschließlich auf GitHub; es gibt keine
+CurseForge-Integration.
 
----
+## Validierung
 
-## 📋 Übersicht
+[validate.yml](.github/workflows/validate.yml) läuft bei Pushes auf `main`
+und `develop`, bei Pull Requests und vor jedem Release:
 
-| Aspekt | Details |
-|--------|---------|
-| **Versionierung** | Semantic Versioning (MAJOR.MINOR.PATCH) |
-| **Changelog** | [CHANGELOG.md](./CHANGELOG.md) |
-| **Automatisierung** | GitHub Actions Workflows |
-| **Distribution** | ZIP-Paket mit EXE + README + CHANGELOG |
-| **Zugriff** | Privates Repo → Manuelles Hosting erforderlich |
+1. Windows x64 und Python 3.11 einrichten; die Build-Abhängigkeiten aus
+   [requirements-build.txt](requirements-build.txt) installieren.
+2. Python-Syntax prüfen und alle Tests ausführen.
+3. Die bestehende Ruff-Konfiguration verwenden. Der neue Release-Code wird
+   verbindlich geprüft; vorhandene Ruff-Verstöße im übrigen Code werden im
+   Workflow-Protokoll und in der Zusammenfassung gemeldet, blockieren aber
+   wegen des bestehenden Baselines noch nicht.
+4. Mit PyInstaller und [RHWoWSync.spec](RHWoWSync.spec) eine Onefile-EXE
+   bauen. EXE-Metadaten, ZIP-Inhalt und Dateihashes prüfen und die entpackte
+   EXE mit `--check` starten.
 
----
+Ein erfolgreicher Push auf `main` veröffentlicht **kein** Release.
 
-## 📦 Release-Paket Struktur
+## Versionen und Changelog
 
-```
-RHWoWSync-v0.2.0-win64.zip
-├── RHWoWSync.exe          (22 MB) - Ausführbare Anwendung
-├── README.md              (5.5 KB) - Installationsleitfaden
-└── CHANGELOG.md           (2 KB) - Versionsgeschichte
-```
+- Stable: `vX.Y.Z`, z. B. `v1.2.3`.
+- Pre-Release: `vX.Y.Z-alpha.N`, `vX.Y.Z-beta.N` oder `vX.Y.Z-rc.N`,
+  z. B. `v1.2.3-rc.1`.
+- Alle Zahlen sind nichtnegative Dezimalzahlen ohne führende Nullen. Die drei
+  Windows-Versionskomponenten dürfen höchstens 65535 sein.
+- Tags müssen annotiert sein. Andere Tags lösen ebenfalls den Workflow aus,
+  werden aber abgelehnt.
+- `__version__` und `__version_info__` in
+  [version.py](src/rh_wow_forever_sync/version.py) enthalten die numerische
+  Basisversion `X.Y.Z`, auch bei Pre-Releases. Der Workflow gleicht
+  `__version__` mit dem Tag ab; die Anwendung und die EXE-Metadaten zeigen
+  daher bei einem Pre-Release nur die Basisversion.
+- Der Abschnitt `[Unreleased]` in [CHANGELOG.md](CHANGELOG.md) bleibt für
+  unveröffentlichte Änderungen erhalten. Für einen Stable-Tag ist genau ein
+  nichtleerer Abschnitt `## [X.Y.Z]` erforderlich. Bei einem Pre-Release wird
+  `## [X.Y.Z-rc.N]` bzw. der jeweilige exakte Abschnitt verwendet, falls
+  vorhanden; andernfalls weist der Release-Text ausdrücklich auf den fehlenden
+  versionsbezogenen Eintrag hin. `[Unreleased]` wird nie als Ersatz verwendet.
+  Doppelte oder leere passende Abschnitte führen zum Fehler.
 
-**Gesamtgröße**: ~22-23 MB
+## Veröffentlichung per Git-Tag
 
----
+Nach erfolgreicher lokaler Prüfung und Aktualisierung von Version und
+Changelog den Commit auf `main` pushen. Anschließend einen annotierten Tag
+auf diesem Commit erstellen und einzeln pushen:
 
-## 🚀 Schnell-Start: Release erstellen
+```powershell
+# Stable:
+git tag -a v1.2.3 -m "Release v1.2.3"
+git push origin v1.2.3
 
-### Option A: Automatisch mit GitHub Actions (empfohlen)
-
-```bash
-# 1. Changelog aktualisieren (CHANGELOG.md)
-# 2. Version aktualisieren (src/rh_wow_forever_sync/__init__.py)
-# 3. Committen
-git add CHANGELOG.md src/rh_wow_forever_sync/__init__.py
-git commit -m "chore: Release v0.2.0"
-
-# 4. Tag erstellen und pushen → GitHub Actions übernimmt automatisch
-git tag -a v0.2.0 -m "Release v0.2.0"
-git push origin v0.2.0
-
-# ✅ Workflow läuft automatisch! Sieh GitHub → Actions
-```
-
-**Workflow macht:**
-- ✅ Baut EXE mit PyInstaller
-- ✅ Packt ZIP mit README/CHANGELOG
-- ✅ Erstellt GitHub Release
-- ✅ Lädt Artefakte hoch
-
-### Option B: Lokal mit PowerShell Script
-
-```bash
-cd I:\DEV\personal\wow-addons\SyncTool
-.\scripts\release.ps1 -Version "0.2.0" -CreateGitTag
-```
-
-**Script fragt dich:**
-1. Abhängigkeiten installieren?
-2. EXE bauen?
-3. ZIP packen?
-4. Git Tag erstellen?
-5. Tag pushen?
-
----
-
-## ⚠️ Wichtig: Privates Repo
-
-**GitHub Releases sind bei privaten Repos NICHT öffentlich zugänglich!**
-
-### Wie teilt man Releases dann?
-
-#### Option 1: Manuelles Hosting (empfohlen)
-1. **Download ZIP** aus [GitHub Releases](https://github.com/rerlache/wow-addon-synctool/releases)
-2. **Upload zu**: Eigener Server, Google Drive, Dropbox, etc.
-3. **Share Link** mit Nutzern
-
-#### Option 2: CurseForge / WoWInterface
-- Wenn das Addon veröffentlicht wird, können Releases dort hochgeladen werden
-- Automatische Verteilung an Millionen von Nutzern
-
-#### Option 3: Repo öffentlich machen
-- GitHub → Settings → Visibility → **Public**
-- Dann sind Releases automatisch öffentlich
-- **Warnung**: Quellencode wird öffentlich!
-
----
-
-## 📝 Changelog-Konvention
-
-Nutze diese Kategorien im [CHANGELOG.md](./CHANGELOG.md):
-
-```markdown
-## [0.2.0] - 2026-12-21
-
-### Added
-- Neue Features hier...
-
-### Changed
-- Verhaltensänderungen...
-
-### Deprecated
-- Veraltete Features...
-
-### Removed
-- Entfernte Features...
-
-### Fixed
-- Bug-Fixes...
-
-### Security
-- Sicherheits-Patches...
-
-### Technical
-- Dependencies, Build-Änderungen...
+# Alternativ, für ein Pre-Release:
+git tag -a v1.2.3-rc.1 -m "Pre-release v1.2.3-rc.1"
+git push origin v1.2.3-rc.1
 ```
 
----
+[release.yml](.github/workflows/release.yml) prüft Tag und Metadaten, führt
+die vollständige Validierung aus und prüft, ob ein Release bereits existiert.
+Anschließend erstellt er zunächst einen Entwurf mit beiden Artefakten und
+veröffentlicht ihn erst nach erfolgreichem Upload. Pre-Releases werden als
+solche markiert. Bestehende Releases oder Assets werden nicht überschrieben;
+ein bereits vorhandener Entwurf muss vor einem erneuten Versuch manuell
+untersucht werden. Releases derselben Tag-Version laufen nicht parallel.
 
-## 🔧 Workflow-Dateien
+## Artefakte
 
-### `.github/workflows/release.yml`
-Triggert bei Tags `v*.*.*`
+- `RHWoWSync.exe`
+- `RHWoWSync-vX.Y.Z-win64.zip` bzw. z. B.
+  `RHWoWSync-v1.2.3-rc.1-win64.zip` für ein Pre-Release
 
-```yaml
-on:
-  push:
-    tags:
-      - 'v[0-9]+.[0-9]+.[0-9]+*'
+Das ZIP enthält im Wurzelverzeichnis genau `RHWoWSync.exe` und `README.md`
+(aus [RELEASE_README.md](RELEASE_README.md)). Icons und benötigte
+Python-Ressourcen sind gemäß Spec in der Onefile-EXE eingebettet. Der
+Laufzeitcheck prüft unter anderem die gepackten Pillow-/pystray-Metadaten,
+Icons und DPAPI; er ersetzt keinen vollständigen interaktiven Anwendungstest.
+
+## Lokale Prüfung
+
+```powershell
+python -m pip install -r requirements-build.txt pytest==8.3.5 ruff==0.11.13
+python -m compileall -q src tests scripts
+python -m pytest tests -v --tb=short
+python -m ruff check scripts\release_metadata.py tests\test_release_metadata.py
+python -m ruff check src tests --statistics
+python -m PyInstaller --noconfirm --clean --distpath dist RHWoWSync.spec
+.\scripts\package.ps1 -ExePath dist\RHWoWSync.exe -ArchivePath test-package.zip -Version "1.2.3"
 ```
 
-**Jobs:**
-1. Checkout
-2. Python Setup (3.11)
-3. Dependencies
-4. PyInstaller Build
-5. ZIP Paketierung
-6. GitHub Release erstellen
-
-### `.github/workflows/build-test.yml`
-Testet Builds auf Push/PR zu main/develop
-
----
-
-## 📂 Wichtige Dateien
-
-| Datei | Zweck |
-|-------|-------|
-| [CHANGELOG.md](./CHANGELOG.md) | Versionsgeschichte + Release Notes |
-| [RELEASE_README.md](./RELEASE_README.md) | Benutzerhandbuch für Distribution |
-| [docs/RELEASE-WORKFLOW.md](./docs/RELEASE-WORKFLOW.md) | Detaillierte Workflow-Dokumentation |
-| [scripts/release.ps1](./scripts/release.ps1) | PowerShell Script für lokale Releases |
-| `.github/workflows/release.yml` | GitHub Actions Workflow |
-| `.github/workflows/build-test.yml` | Build-Test Workflow |
-
----
-
-## ✅ Release-Checkliste
-
-Vor jedem Release:
-
-```
-□ CHANGELOG.md aktualisiert
-□ Version in __init__.py angepasst
-□ Lokaler Build erfolgreich (.\build.ps1)
-□ Tests grün (pytest tests/)
-□ Git Status sauber (git status)
-□ Auf main/master Branch
-□ Code gepusht
-□ Release Notes reviewt
-```
-
----
-
-## 🐛 Häufige Probleme
-
-### "Workflow ist fehlgeschlagen"
-- GitHub → Actions → Failed Workflow → Details
-- Meist: Dependencies nicht installiert oder Icon fehlt
-
-### "ZIP ist beschädigt"
-- Prüfe Struktur: `unzip -l RHWoWSync-v0.2.0-win64.zip`
-- Sollte anzeigen: RHWoWSync.exe, README.md, CHANGELOG.md
-
-### "Release ist nicht sichtbar"
-- Privates Repo? → GitHub Release ist nicht öffentlich!
-- Siehe "Wichtig: Privates Repo" oben
-
----
-
-## 🎯 Nächste Versionen
-
-| Version | Ziel | Status |
-|---------|------|--------|
-| **0.1.0** | Initial Release | ✅ Done |
-| **0.2.0** | XPGoldTracker Support | 🏗️ In Arbeit |
-| **0.2.1** | Bug-Fixes | ⏳ Geplant |
-| **0.3.0** | Weitere AddOns | 📋 Geplant |
-| **1.0.0** | Produktionsreife | 🎯 Ziel |
-
----
-
-## 📖 Weitere Ressourcen
-
-- 📄 [Changelog-Standard](https://keepachangelog.com/)
-- 🏷️ [Semantic Versioning](https://semver.org/)
-- ⚙️ [GitHub Actions](https://docs.github.com/en/actions)
-- 🔨 [PyInstaller](https://pyinstaller.org/)
-- 🧪 [Build-Test Workflow](docs/RELEASE-WORKFLOW.md)
-
----
-
-## 👤 Maintainers
-
-- **rerlache**: Repository Owner
-
----
-
-**Letzte Aktualisierung**: 2026-12-21  
-**Nächste Review**: Nach Release v0.2.0
+Beim letzten Befehl `1.2.3` durch die aktuelle Basisversion ersetzen und
+einen noch nicht existierenden ZIP-Pfad wählen. Ältere lokale Release-Skripte
+bilden nicht diesen CI-Prozess ab; insbesondere können sie Tags erstellen.

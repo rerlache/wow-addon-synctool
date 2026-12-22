@@ -1,119 +1,96 @@
-name: Release Build
+name: Release
 
 on:
   push:
-    tags:
-      - 'v[0-9]+.[0-9]+.[0-9]+*'
+    tags: ['*']
 
 permissions:
-  contents: write
-  packages: write
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  release:
+  prepare:
     runs-on: windows-latest
-    
+    outputs:
+      prerelease: ${{ steps.metadata.outputs.prerelease }}
     steps:
-    - name: Checkout repository
-      uses: actions/checkout@v4
-      with:
-        fetch-depth: 0
-    
-    - name: Set up Python
-      uses: actions/setup-python@v5
-      with:
-        python-version: '3.11'
-        cache: 'pip'
-    
-    - name: Install dependencies
-      run: |
-        python -m pip install --upgrade pip
-        pip install -r requirements.txt
-        pip install PyInstaller
-    
-    - name: Build EXE
-      run: |
-        python -m PyInstaller --noconfirm --clean --distpath dist RHWoWSync.spec
-        
-        if ($LASTEXITCODE -ne 0) {
-          throw "Build failed with exit code $LASTEXITCODE"
-        }
-    
-    - name: Create release ZIP
-      run: |
-        # Erstelle Release-Verzeichnis mit EXE und README
-        mkdir release_package
-        Copy-Item "dist/RHWoWSync.exe" "release_package/"
-        Copy-Item "RELEASE_README.md" "release_package/README.md"
-        
-        # Erstelle ZIP
-        $version = "${{ github.ref }}".Replace('refs/tags/', '')
-        $zipFile = "RHWoWSync-${version}-win64.zip"
-        Compress-Archive -Path "release_package/*" -DestinationPath $zipFile -Force
-        
-        # Speichere den ZIP-Namen für später
-        echo "ZIP_FILE=$zipFile" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-    
-    - name: Get version from tag
-      id: version
-      run: |
-        $version = "${{ github.ref }}".Replace('refs/tags/v', '').Replace('refs/tags/', '')
-        echo "version=$version" >> $env:GITHUB_OUTPUT
-    
-    - name: Extract changelog for this version
-      id: changelog
-      run: |
-        $version = "${{ steps.version.outputs.version }}"
-        $changelogFile = "CHANGELOG.md"
-        
-        # Lese CHANGELOG und extrahiere Einträge für diese Version
-        $content = Get-Content $changelogFile -Raw
-        
-        # Suche nach dem Versionsheader
-        $pattern = "## \[$version\](.+?)(?=## \[|$)"
-        if ($content -match $pattern) {
-          $versionNotes = $matches[1].Trim()
-          $versionNotes | Out-File -FilePath "version_notes.txt" -Encoding utf8
-          echo "changelog_found=true" >> $env:GITHUB_OUTPUT
-        } else {
-          "No changelog entry found for version $version" | Out-File -FilePath "version_notes.txt" -Encoding utf8
-          echo "changelog_found=false" >> $env:GITHUB_OUTPUT
-        }
-    
-    - name: Create GitHub Release with assets
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      run: |
-        # Lese Version
-        $version = "${{ steps.version.outputs.version }}"
-        $changelog = Get-Content "version_notes.txt" -Raw
-        
-        # Überprüfe ob Release bereits existiert
-        $existingRelease = gh release view "v${version}" 2>&1
-        if ($LASTEXITCODE -eq 0) {
-          Write-Host "ℹ Release v${version} already exists, uploading assets..." -ForegroundColor Cyan
-          # Release existiert, versuche Assets hochzuladen
-          gh release upload "v${version}" `
-            "dist/RHWoWSync.exe" `
-            "${{ env.ZIP_FILE }}" `
-            --clobber 2>&1 | Write-Host
-        } else {
-          Write-Host "📦 Creating new release v${version}..." -ForegroundColor Cyan
-          # Release existiert nicht, erstelle mit Assets
-          gh release create "v${version}" `
-            --title "RH WoW Forever Sync v${version}" `
-            --notes "$changelog" `
-            "dist/RHWoWSync.exe" `
-            "${{ env.ZIP_FILE }}" 2>&1 | Write-Host
-        }
-        
-        Write-Host "✓ Release v${version} ready" -ForegroundColor Green
-    
-    - name: Upload release artifacts (for backup)
-      uses: actions/upload-artifact@v4
-      with:
-        name: release-artifacts-v${{ steps.version.outputs.version }}
-        path: |
-          ${{ env.ZIP_FILE }}
-          dist/RHWoWSync.exe
-        retention-days: 30
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Validate tag and release notes
+        id: metadata
+        run: |
+          $prerelease = python scripts\release_metadata.py --tag $env:GITHUB_REF_NAME --notes release-notes.md
+          if ($LASTEXITCODE -ne 0) { throw 'Invalid release metadata' }
+          "prerelease=$prerelease" >> $env:GITHUB_OUTPUT
+      - name: Verify annotated tag
+        run: |
+          git fetch --force origin "refs/tags/${env:GITHUB_REF_NAME}:refs/tags/${env:GITHUB_REF_NAME}"
+          if ($LASTEXITCODE -ne 0) { throw 'Could not fetch release tag' }
+          $type = git cat-file -t "refs/tags/$env:GITHUB_REF_NAME"
+          if ($LASTEXITCODE -ne 0 -or $type -cne 'tag') { throw 'Release tags must be annotated' }
+          $commit = git rev-parse "refs/tags/$env:GITHUB_REF_NAME^{commit}"
+          if ($LASTEXITCODE -ne 0 -or $commit -cne (git rev-parse HEAD)) {
+            throw 'Release tag does not point to the checked-out commit'
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-notes
+          path: release-notes.md
+          if-no-files-found: error
+          retention-days: 7
+
+  validate:
+    needs: prepare
+    uses: ./.github/workflows/validate.yml
+    permissions:
+      contents: read
+
+  publish:
+    needs: [prepare, validate]
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: RHWoWSync-build
+          path: build-artifacts
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-notes
+          path: release-notes
+      - name: Reject an existing release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! releases=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name'); then
+            echo "::error::Could not determine whether the release exists."
+            exit 1
+          fi
+          if grep -Fxq -- "$GITHUB_REF_NAME" <<< "$releases"; then
+            echo "::error::Release $GITHUB_REF_NAME already exists; it will not be overwritten."
+            exit 1
+          fi
+      - name: Create and publish GitHub release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          archive="RHWoWSync-${GITHUB_REF_NAME}-win64.zip"
+          cp build-artifacts/artifacts/RHWoWSync-validation-win64.zip "$archive"
+          extra=()
+          if [[ "$PRERELEASE" == true ]]; then extra+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" build-artifacts/dist/RHWoWSync.exe "$archive" \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
+            --title "RHWoWSync $GITHUB_REF_NAME" --notes-file release-notes/release-notes.md "${extra[@]}"
+          gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false

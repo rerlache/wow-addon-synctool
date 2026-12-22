@@ -148,7 +148,8 @@ Dieses Tool wird unter den Bedingungen der RH WoW Forever-Plattform bereitgestel
 
 ---
 
-**Version**: 0.2.0-dev  
+**Version**: siehe GitHub Release
+
 **Zuletzt aktualisiert**: 2026-12-21
 
 ✨ Viel Spaß mit dem RH WoW Forever Sync Tool!
