@@ -5,16 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.1.0] - 2026-12-22
 
 ### Added
-- Central Settings and About page in the Tkinter system-tray window and tray menu.
-- Persistent settings for startup, updates, logging and the WoW game launcher.
-- Redacted log export and configurable rotating file logging.
-- Direct and Battle.net launcher controls with executable detection and mocks.
-- Release-Prüfsummen und vorbereitende Dienste für Einstellungen, Update-Auswahl
-  und Spielstart. Diese Dienste sind noch nicht in die Oberfläche eingebunden;
-  eine automatische Installation ist noch nicht verfügbar.
+- Settings and About pages, including access from the system-tray menu.
+- Configurable logging, redacted log export and WoW launcher controls.
+- GitHub release checks with stable and beta channels and checksum-verified download support.
+- Queue editor and WoW account selection.
 - XPGoldTracker-Addon-Support (einseitige Synchronisierung: Gerät → Server)
 - Dynamisches Addon-Registry-System für erweiterbare Multi-Addon-Unterstützung
 - Validierung von SavedVariablesPerCharacter-Daten mit GUID-Prüfung
@@ -22,12 +19,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Automatischer Build mit PyInstaller (Single-File EXE, 22MB)
 
 ### Changed
+- Improved multi-addon synchronization, XPGoldTracker integration and SavedVariables handling.
+- Release builds now include SHA-256 checksums.
 - Projekstruktur umgestellt auf modulares Addon-System (`src/rh_wow_forever_sync/addons/`)
 - Build.ps1 optimiert für `--onefile` PyInstaller-Output
 - Verbesserte Fehlerbehandlung bei nicht aktiver Virtual Environment
 
 ### Fixed
+- Update checks recognize releases that lack a checksum file while blocking automatic downloads for them.
 - Build-Fehler durch Cleanup des dist-Ordners bei aktiven EXE-Prozessen
+
+Automatic update installation is not yet available.
 
 ## [0.1.0] - 2026-12-21
 

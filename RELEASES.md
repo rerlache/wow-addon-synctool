@@ -45,8 +45,15 @@ Ein erfolgreicher Push auf `main` veröffentlicht **kein** Release.
 ## Veröffentlichung per Git-Tag
 
 Nach erfolgreicher lokaler Prüfung und Aktualisierung von Version und
-Changelog den Commit auf `main` pushen. Anschließend einen annotierten Tag
-auf diesem Commit erstellen und einzeln pushen:
+Changelog die Release-Metadaten vor dem Taggen prüfen:
+
+```powershell
+python scripts\release_metadata.py --tag v1.2.3 --notes release-notes.md
+```
+
+Tag durch die vorgesehene Version ersetzen und die erzeugten Release Notes
+prüfen. Danach den Commit auf `main` pushen, einen annotierten Tag auf diesem
+Commit erstellen und einzeln pushen:
 
 ```powershell
 # Stable:
@@ -65,6 +72,8 @@ veröffentlicht ihn erst nach erfolgreichem Upload. Pre-Releases werden als
 solche markiert. Bestehende Releases oder Assets werden nicht überschrieben;
 ein bereits vorhandener Entwurf muss vor einem erneuten Versuch manuell
 untersucht werden. Releases derselben Tag-Version laufen nicht parallel.
+Ein erneuter Lauf verwendet weiterhin den Commit des Tags; spätere Änderungen
+an Version oder Changelog auf `main` korrigieren den vorhandenen Tag nicht.
 
 ## Artefakte
 
