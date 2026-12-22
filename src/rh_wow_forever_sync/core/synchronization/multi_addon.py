@@ -71,6 +71,7 @@ class MultiAddonSyncOrchestrator:
         except Exception as e:
             result["success"] = False
             result["errors"].append(t("err_catalog_fetch_failed", str(e)))
+            LOGGER.error("[XP] stage=catalog exception_type=%s", type(e).__name__)
             LOGGER.error(f"Catalog initialization failed: {e}")
 
         return result
@@ -113,9 +114,12 @@ class MultiAddonSyncOrchestrator:
             try:
                 init_result = self.initialize()
                 if not init_result.get("success", False):
+                    LOGGER.error("[XP] stage=catalog outcome=failed; XPGoldTracker sync did not start; see catalog error above")
                     result["errors"].extend(init_result.get("errors", []))
                     return result
             except Exception as e:
+                LOGGER.error("[XP] stage=catalog outcome=failed exception_type=%s; XPGoldTracker sync did not start",
+                             type(e).__name__)
                 result["errors"].append(f"Failed to initialize catalog: {str(e)}")
                 LOGGER.error(f"[SYNC] Catalog initialization failed: {e}")
                 return result
@@ -150,6 +154,8 @@ class MultiAddonSyncOrchestrator:
                 result["errors"].extend(addon_result.get("errors", []))
 
             except Exception as e:
+                if addon_id == "xpgoldtracker":
+                    LOGGER.error("[XP] stage=addon_sync outcome=failed exception_type=%s", type(e).__name__)
                 error_msg = t("err_addon_sync_failed", addon_id, str(e))
                 result["errors"].append(error_msg)
                 result["addons"][addon_id] = {
@@ -196,7 +202,13 @@ class MultiAddonSyncOrchestrator:
 
         # Extract characters for this addon
         # Phase 2: Pass language for locale mapping in snapshot extraction
-        characters = adapter.extract_characters(forever_folder, addon_name, language, wow_account=wow_account)
+        LOGGER.info("[XP] stage=saved_variables outcome=started account_selected=%s", wow_account is not None)
+        try:
+            characters = adapter.extract_characters(forever_folder, addon_name, language, wow_account=wow_account)
+        except (OSError, ValueError, TypeError) as error:
+            LOGGER.error("[XP] stage=saved_variables outcome=failed exception_type=%s", type(error).__name__)
+            raise
+        LOGGER.info("[XP] stage=saved_variables outcome=completed snapshots=%d", len(characters))
         if not characters:
             LOGGER.warning(f"[SYNC] No characters found for addon: {addon_id}")
             return {

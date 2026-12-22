@@ -24,6 +24,12 @@ upload are not yet compatible with the current per-character format and API;
 do not rely on XPGoldTracker portal sync. RHToolsCore metadata is read-only and
 has no portal synchronization.
 
+XPGoldTracker diagnostics in `%LOCALAPPDATA%\RHWoWSync\sync.log` identify the
+catalog and SavedVariables stages, the number of sources and snapshots, and
+account-filter counts. A catalog failure occurs before addon data is read;
+inspect the preceding catalog error for the cause. The added diagnostics do
+not include tokens or SavedVariables contents.
+
 SagaLog imports are staged in its addon inbox, not written to SavedVariables.
 The client must be closed before the inbox is changed; each change preserves a
 backup next to the inbox. Start WoW afterward to load the staged changes, then

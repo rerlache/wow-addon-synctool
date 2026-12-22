@@ -2,11 +2,16 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+import requests
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from rh_wow_forever_sync.addons.sagalog.reader import LuaDataError
 from rh_wow_forever_sync.addons.xpgoldtracker.adapter import XPGoldTrackerAdapter
+from rh_wow_forever_sync.core.synchronization.multi_addon import MultiAddonSyncOrchestrator
+from rh_wow_forever_sync.core.synchronization.xpgoldtracker_engine import XPGoldTrackerSyncEngine
 
 
 class XPGoldTrackerTest(unittest.TestCase):
@@ -110,3 +115,42 @@ class XPGoldTrackerTest(unittest.TestCase):
         self.assertEqual([item["character"]["guid"] for item in snapshots], ["Player-1-1"])
         with self.assertRaises(LuaDataError):
             self.adapter.extract_characters(self.forever)
+
+    def test_catalog_failure_logs_xp_did_not_start(self):
+        api = MagicMock(base="https://example.test", token="secret-token")
+        with patch("rh_wow_forever_sync.core.synchronization.multi_addon.XPGoldTrackerOutbox"):
+            orchestrator = MultiAddonSyncOrchestrator(api, Path(self.temp.name))
+        with (patch("rh_wow_forever_sync.core.api.catalog.requests.get",
+                    side_effect=requests.exceptions.SSLError("certificate verification failed")),
+              self.assertLogs("RHWoWSync", level="INFO") as logs):
+            result = orchestrator.sync("connection", self.forever)
+        output = "\n".join(logs.output)
+        self.assertTrue(result["errors"])
+        self.assertIn("stage=catalog exception_type=SSLError", output)
+        self.assertIn("XPGoldTracker sync did not start", output)
+        self.assertNotIn("secret-token", output)
+
+    def test_saved_variables_failure_logs_stage_and_source_counts(self):
+        self.write("XPGoldTrackerDB = { schemaVersion = 2, chars = {} }")
+        orchestrator = MultiAddonSyncOrchestrator.__new__(MultiAddonSyncOrchestrator)
+        orchestrator.catalog = MagicMock()
+        orchestrator.catalog.get_supported_addon.return_value = {"name": "XPGoldTracker"}
+        with (self.assertLogs("RHWoWSync", level="INFO") as logs,
+              self.assertRaises(LuaDataError)):
+            orchestrator._sync_addon("xpgoldtracker", "connection", self.forever, wow_account="test")
+        output = "\n".join(logs.output)
+        self.assertIn("account_files=1 character_files=0", output)
+        self.assertIn("stage=saved_variables outcome=failed exception_type=LuaDataError", output)
+
+    def test_account_filter_logs_counts_without_character_data(self):
+        engine = XPGoldTrackerSyncEngine(MagicMock(), MagicMock())
+        characters = [
+            {"character": {"guid": "Player-1", "name": "PrivateName"}},
+            {"character": {"guid": "Player-2", "account_id": "other"}},
+        ]
+        with self.assertLogs("RHWoWSync", level="INFO") as logs:
+            result = engine.sync("connection", characters, account_id="expected")
+        output = "\n".join(logs.output)
+        self.assertTrue(result["errors"])
+        self.assertIn("accepted=0 missing_account_id=1 mismatched_account_id=1", output)
+        self.assertNotIn("PrivateName", output)

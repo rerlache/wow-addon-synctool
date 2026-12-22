@@ -845,10 +845,12 @@ class Application:
                         except ApiError as error:
                             if device_revoked(error):
                                 raise
+                            LOGGER.error("[XP] stage=sync outcome=failed exception_type=%s", type(error).__name__)
                             LOGGER.error("XPGoldTracker sync error: %s", error)
                             self.events.put(("status", (str(error), "#d04040")))
                             next_sync = current_time + 30
                         except Exception as error:
+                            LOGGER.error("[XP] stage=sync outcome=failed exception_type=%s", type(error).__name__)
                             LOGGER.error("XPGoldTracker sync error: %s", error)
                             self.events.put(("status", (str(error), "#d04040")))
                             next_sync = current_time + 30

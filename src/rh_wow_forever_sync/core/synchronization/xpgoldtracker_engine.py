@@ -286,12 +286,18 @@ class XPGoldTrackerSyncEngine:
         # Phase 1b: Filter by account_id if provided
         if account_id:
             filtered_chars = []
+            missing_account = 0
+            mismatched_account = 0
             for char in valid_chars:
                 char_account_id = char.get("character", {}).get("account_id")
                 char_guid = char.get("character", {}).get("guid")
                 char_name = char.get("character", {}).get("name", "Unknown")
                 
                 if char_account_id != account_id:
+                    if char_account_id is None:
+                        missing_account += 1
+                    else:
+                        mismatched_account += 1
                     LOGGER.debug(f"[XP] Skipping character (account mismatch): {char_name} (expected={account_id}, got={char_account_id})")
                     result["not_synced"].append(f"{char_name} (account mismatch)")
                     continue
@@ -299,6 +305,8 @@ class XPGoldTrackerSyncEngine:
                 filtered_chars.append(char)
             
             valid_chars = filtered_chars
+            LOGGER.info("[XP] stage=account_filter accepted=%d missing_account_id=%d mismatched_account_id=%d",
+                        len(valid_chars), missing_account, mismatched_account)
             if not valid_chars:
                 msg = f"No characters for account {account_id}"
                 LOGGER.warning(f"[XP] {msg}")

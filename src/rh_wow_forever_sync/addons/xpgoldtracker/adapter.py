@@ -124,6 +124,8 @@ class XPGoldTrackerAdapter(AddonAdapter):
         seen_guids = set()
         validation = self.validate_forever_folder(forever_folder, addon_name, wow_account)
         xp_lua_files = validation["xp_lua_files"]
+        LOGGER.info("[XP] SavedVariables sources: account_files=%d character_files=%d",
+                    len(xp_lua_files), len(validation["character_files"]))
         
         sources = []
         for lua_file in xp_lua_files:
