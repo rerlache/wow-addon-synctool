@@ -33,6 +33,10 @@ catalog and SavedVariables stages, the number of sources and snapshots, and
 account-filter counts. A catalog failure occurs before addon data is read;
 inspect the preceding catalog error for the cause. The added diagnostics do
 not include tokens or SavedVariables contents.
+Character data without a portal account ID is accepted only from the WoW
+account selected during pairing; explicitly conflicting account IDs are
+rejected. Uploads remain queued until the portal confirms the submitted
+character IDs and capture times.
 
 SagaLog imports are staged in its addon inbox, not written to SavedVariables.
 The client must be closed before the inbox is changed; each change preserves a

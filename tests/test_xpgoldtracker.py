@@ -156,8 +156,48 @@ class XPGoldTrackerTest(unittest.TestCase):
             result = engine.sync("connection", characters, account_id="expected")
         output = "\n".join(logs.output)
         self.assertTrue(result["errors"])
-        self.assertIn("accepted=0 missing_account_id=1 mismatched_account_id=1", output)
+        self.assertIn("accepted=0 selected_account=0 missing_account_id=1 mismatched_account_id=1", output)
         self.assertNotIn("PrivateName", output)
+
+    def test_selected_account_allows_missing_id_but_rejects_conflicting_id(self):
+        api = MagicMock(base="https://example.test", token="token")
+        outbox = MagicMock()
+        outbox.get_pending_snapshots.return_value = []
+        engine = XPGoldTrackerSyncEngine(api, outbox)
+        characters = [
+            {"character": {"guid": "Player-1", "name": "Selected"}},
+            {"character": {"guid": "Player-2", "name": "Other", "account_id": "other"}},
+            {"character": {"guid": "Player-3", "name": "Invalid", "account_id": None}},
+        ]
+        registration = MagicMock()
+        registration.json.return_value = {"characters": [{"guid": "Player-1", "characterId": "char-id"}]}
+        with patch("rh_wow_forever_sync.core.synchronization.xpgoldtracker_engine.system_trust_session") as factory:
+            session = factory.return_value.__enter__.return_value
+            session.post.return_value = registration
+            result = engine.sync("connection", characters, account_id="expected", source_account_verified=True)
+        sent = session.post.call_args.kwargs["json"]["characters"]
+        self.assertEqual([character["guid"] for character in sent], ["Player-1"])
+        self.assertEqual(len(result["not_synced"]), 2)
+        self.assertFalse(result["errors"])
+
+    def test_only_selected_account_sources_can_omit_account_id(self):
+        self.write('''XPGoldTrackerDB = { schemaVersion = 1, chars = {
+            ["Player-1"] = { schemaVersion = 10,
+                character = { guid = "Player-1", name = "Selected" }, totals = {}, session = {} }
+        } }''')
+        other = self.forever / "WTF" / "Account" / "other" / "SavedVariables"
+        other.mkdir(parents=True)
+        (other / "XPGoldTracker.lua").write_text("invalid", encoding="utf-8")
+        orchestrator = MultiAddonSyncOrchestrator.__new__(MultiAddonSyncOrchestrator)
+        orchestrator.catalog = MagicMock()
+        orchestrator.catalog.get_supported_addon.return_value = {"name": "XPGoldTracker"}
+        orchestrator.xp_engine = MagicMock()
+        orchestrator._sync_addon("xpgoldtracker", "connection", self.forever, "expected", wow_account="test")
+        args, kwargs = orchestrator.xp_engine.sync.call_args
+        self.assertEqual([char["character"]["guid"] for char in args[1]], ["Player-1"])
+        self.assertTrue(kwargs["source_account_verified"])
+        with self.assertRaises(ValueError):
+            orchestrator._sync_addon("xpgoldtracker", "connection", self.forever, "expected", wow_account="missing")
 
     def test_https_session_uses_verified_system_context_for_direct_and_proxy(self):
         with system_trust_session() as session:
@@ -183,7 +223,7 @@ class XPGoldTrackerTest(unittest.TestCase):
         }]
         registration, upload = MagicMock(), MagicMock()
         registration.json.return_value = {"characters": [{"guid": "Player-1", "characterId": "char-id"}]}
-        upload.json.return_value = {}
+        upload.json.return_value = {"snapshots": [{"characterId": "char-id", "capturedAt": 1}]}
         engine = XPGoldTrackerSyncEngine(api, outbox)
         with patch("rh_wow_forever_sync.core.synchronization.xpgoldtracker_engine.system_trust_session") as factory:
             session = factory.return_value.__enter__.return_value
@@ -197,3 +237,51 @@ class XPGoldTrackerTest(unittest.TestCase):
              "https://example.test/xpgoldtracker/connection/v1/snapshots"])
         self.assertTrue(all(call.kwargs["headers"] == {"Authorization": "Bearer token"}
                             for call in session.post.call_args_list))
+
+    def test_upload_keeps_invalid_and_unconfirmed_records(self):
+        snapshot = {"schemaVersion": 10, "capturedAt": 1, "locale": "enUS", "totals": {}, "session": {}}
+        record = {"id": "valid", "request_id": "request", "character_guid": "Player-1",
+                  "character_name": "Hero", "character_uuid": "char-id", "snapshot_json": json.dumps(snapshot)}
+        invalid = dict(record, id="invalid", request_id="other",
+                       snapshot_json=json.dumps(dict(snapshot, capturedAt=0)))
+        for response, confirmed in (
+            ({"snapshots": [{"characterId": "char-id", "capturedAt": 1}]}, True),
+            ({"snapshots": []}, False),
+            ({"snapshots": [{"characterId": "other", "capturedAt": 1}]}, False),
+        ):
+            with self.subTest(response=response):
+                outbox = MagicMock()
+                outbox.cleanup_old_records.return_value = 0
+                outbox.get_pending_snapshots.return_value = [record, invalid]
+                engine = XPGoldTrackerSyncEngine(MagicMock(base="https://example.test", token="token"), outbox)
+                registration, upload = MagicMock(), MagicMock()
+                registration.json.return_value = {"characters": [{"guid": "Player-1", "characterId": "char-id"}]}
+                upload.json.return_value = response
+                with patch("rh_wow_forever_sync.core.synchronization.xpgoldtracker_engine.system_trust_session") as factory:
+                    factory.return_value.__enter__.return_value.post.side_effect = [registration, upload]
+                    result = engine.sync("connection", [{"character": {"guid": "Player-1", "name": "Hero"}}])
+                self.assertEqual(result["uploaded"], int(confirmed))
+                if confirmed:
+                    outbox.mark_uploaded.assert_called_once_with("valid")
+                else:
+                    outbox.mark_uploaded.assert_not_called()
+                outbox.mark_failed.assert_not_called()
+
+    def test_upload_interruption_keeps_pending_records(self):
+        snapshot = {"schemaVersion": 10, "capturedAt": 1, "locale": "enUS", "totals": {}, "session": {}}
+        outbox = MagicMock()
+        outbox.get_pending_snapshots.return_value = [{
+            "id": "record", "request_id": "request", "character_guid": "Player-1",
+            "character_name": "Hero", "character_uuid": "char-id", "snapshot_json": json.dumps(snapshot),
+        }]
+        engine = XPGoldTrackerSyncEngine(MagicMock(base="https://example.test", token="token"), outbox)
+        registration = MagicMock()
+        registration.json.return_value = {"characters": [{"guid": "Player-1", "characterId": "char-id"}]}
+        with patch("rh_wow_forever_sync.core.synchronization.xpgoldtracker_engine.system_trust_session") as factory:
+            factory.return_value.__enter__.return_value.post.side_effect = [
+                registration, requests.exceptions.ConnectionError("interrupted")]
+            result = engine.sync("connection", [{"character": {"guid": "Player-1", "name": "Hero"}}])
+        self.assertEqual(result["uploaded"], 0)
+        self.assertTrue(result["errors"])
+        outbox.mark_uploaded.assert_not_called()
+        outbox.mark_failed.assert_not_called()

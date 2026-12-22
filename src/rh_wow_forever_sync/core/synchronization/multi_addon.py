@@ -219,7 +219,8 @@ class MultiAddonSyncOrchestrator:
             }
 
         # Call addon-specific sync engine
-        return self.xp_engine.sync(connection_id, characters, account_id, language)
+        return self.xp_engine.sync(connection_id, characters, account_id, language,
+                                   source_account_verified=wow_account is not None)
 
     def get_addon_status(self, addon_id: str) -> Dict[str, Any]:
         """

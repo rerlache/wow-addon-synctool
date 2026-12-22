@@ -228,7 +228,8 @@ class XPGoldTrackerSyncEngine:
         self.api_client = api_client
         self.outbox = outbox
 
-    def sync(self, connection_id: str, characters: List[Dict[str, Any]], account_id: str = None, language: str = "en") -> Dict[str, Any]:
+    def sync(self, connection_id: str, characters: List[Dict[str, Any]], account_id: str = None,
+             language: str = "en", *, source_account_verified: bool = False) -> Dict[str, Any]:
         """
         Synchronize XPGoldTracker data for multiple characters.
         
@@ -244,6 +245,7 @@ class XPGoldTrackerSyncEngine:
             characters: List of character snapshots with 'character' and 'totals' fields
             account_id: Account ID to filter characters (optional)
             language: Locale for snapshot data (e.g., 'en', 'de')
+            source_account_verified: Sources were restricted to the selected WoW account
         
         Returns:
             dict: Sync result with status, uploaded count, errors
@@ -290,13 +292,19 @@ class XPGoldTrackerSyncEngine:
             filtered_chars = []
             missing_account = 0
             mismatched_account = 0
+            selected_account = 0
             for char in valid_chars:
-                char_account_id = char.get("character", {}).get("account_id")
-                char_guid = char.get("character", {}).get("guid")
-                char_name = char.get("character", {}).get("name", "Unknown")
+                char_meta = char.get("character", {})
+                char_account_id = char_meta.get("account_id")
+                char_name = char_meta.get("name", "Unknown")
+
+                if "account_id" not in char_meta and source_account_verified:
+                    selected_account += 1
+                    filtered_chars.append(char)
+                    continue
                 
                 if char_account_id != account_id:
-                    if char_account_id is None:
+                    if "account_id" not in char_meta:
                         missing_account += 1
                     else:
                         mismatched_account += 1
@@ -307,8 +315,8 @@ class XPGoldTrackerSyncEngine:
                 filtered_chars.append(char)
             
             valid_chars = filtered_chars
-            LOGGER.info("[XP] stage=account_filter accepted=%d missing_account_id=%d mismatched_account_id=%d",
-                        len(valid_chars), missing_account, mismatched_account)
+            LOGGER.info("[XP] stage=account_filter accepted=%d selected_account=%d missing_account_id=%d mismatched_account_id=%d",
+                        len(valid_chars), selected_account, missing_account, mismatched_account)
             if not valid_chars:
                 msg = f"No characters for account {account_id}"
                 LOGGER.warning(f"[XP] {msg}")
@@ -420,6 +428,7 @@ class XPGoldTrackerSyncEngine:
 
         # Phase 1g: Batch upload (Phase 2: Set characterId from UUID)
         snapshots_to_upload = []
+        submitted_records = []
         for record in pending:
             snapshot = json.loads(record["snapshot_json"])
             snapshot.pop("_lua_file", None)
@@ -480,10 +489,19 @@ class XPGoldTrackerSyncEngine:
                 "characterId": char_uuid,  # Phase 2: Use characterId key per contract
                 "snapshot": snapshot,
             })
+            submitted_records.append(record)
 
         if not snapshots_to_upload:
-            msg = "No snapshots to upload (all missing UUIDs)"
+            msg = "No valid snapshots to upload"
             LOGGER.warning(f"[XP] {msg}")
+            result["errors"].append(msg)
+            return result
+
+        expected_receipts = {(entry["characterId"], entry["snapshot"]["capturedAt"])
+                             for entry in snapshots_to_upload}
+        if len(expected_receipts) != len(snapshots_to_upload):
+            msg = "Cannot upload snapshots with ambiguous character and capture time"
+            LOGGER.error("[XP] %s", msg)
             result["errors"].append(msg)
             return result
 
@@ -500,12 +518,23 @@ class XPGoldTrackerSyncEngine:
                 resp_data = response.json()
             LOGGER.info(f"[XP] Upload response: {resp_data}")
 
-            # Phase 1h: Mark snapshots as uploaded
-            for record in pending:
+            receipts = resp_data.get("snapshots") if isinstance(resp_data, dict) else None
+            if not isinstance(receipts, list) or len(receipts) != len(expected_receipts):
+                raise ValueError("Invalid snapshot upload confirmation")
+            confirmed = set()
+            for receipt in receipts:
+                if not isinstance(receipt, dict) or not isinstance(receipt.get("characterId"), str) \
+                        or type(receipt.get("capturedAt")) is not int:
+                    raise ValueError("Invalid snapshot upload confirmation")
+                confirmed.add((receipt["characterId"], receipt["capturedAt"]))
+            if confirmed != expected_receipts:
+                raise ValueError("Snapshot upload confirmation does not match submitted data")
+
+            for record in submitted_records:
                 self.outbox.mark_uploaded(record["id"])
             
-            result["uploaded"] = len(pending)
-            LOGGER.info(f"[XP] Marked {len(pending)} snapshots as uploaded")
+            result["uploaded"] = len(submitted_records)
+            LOGGER.info(f"[XP] Marked {len(submitted_records)} snapshots as uploaded")
 
         except requests.exceptions.HTTPError as e:
             status_code = e.response.status_code
@@ -524,12 +553,7 @@ class XPGoldTrackerSyncEngine:
                 msg = f"Snapshot upload failed ({status_code}): {resp_text}"
                 LOGGER.error(f"[XP] {msg}")
             
-            # Mark as failed and retry later
-            error_msg = msg
-            for record in pending:
-                self.outbox.mark_failed(record["id"], error_msg)
-            
-            result["failed"] = len(pending)
+            result["failed"] += len(submitted_records)
             result["errors"].append(msg)
             return result
 
@@ -537,11 +561,7 @@ class XPGoldTrackerSyncEngine:
             msg = f"Upload failed: {str(e)}"
             result["errors"].append(msg)
             
-            # Mark as failed and retry later
-            for record in pending:
-                self.outbox.mark_failed(record["id"], str(e))
-            
-            result["failed"] = len(pending)
+            result["failed"] += len(submitted_records)
             LOGGER.error(f"[XP] {msg}")
             return result
 
