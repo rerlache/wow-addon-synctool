@@ -174,11 +174,12 @@ older fields.
 
 - General: start minimized, tray minimization, Windows autostart consent,
   language-independent notifications.
-- Updates: automatic update checks, Beta Access warning, download preference
-  and update status. No update is installed without a future confirmed
-  installation step. Releases without `SHA256SUMS.txt` are shown with a warning;
-  verified automatic downloads require that file. Older releases can be viewed
-  under About > Open GitHub Releases.
+- Updates: automatic update checks, Beta Access and update status. Use
+  **Install Update** to confirm a verified download, stop synchronization and
+  restart with the new EXE. The previous EXE is retained as a backup beside it.
+  Automatic downloads are not yet available. Releases without `SHA256SUMS.txt`
+  are shown with a warning and cannot be installed automatically. Older releases
+  can be viewed under About > Open GitHub Releases.
 - Logging: file logging, log level, size and backup limits, rotation and
   diagnostic export. Tokens and common credential fields are redacted.
 - Game Launcher: direct `Wow.exe` launch or Battle.net launch, duplicate

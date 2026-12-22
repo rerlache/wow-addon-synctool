@@ -282,6 +282,9 @@ class Application:
         self.needs_pairing = False
         self.latest_release = None
         self.update_status = "Not checked"
+        self.update_busy = False
+        self.pending_update: Path | None = None
+        self._update_controls = []
         root.iconbitmap(default=str(_get_window_icon_path()))
 
         self.config_path = directory / "config.json"
@@ -856,6 +859,9 @@ class Application:
             winreg.CloseKey(key)
 
     def check_for_updates(self, status_label: tk.StringVar | None = None) -> None:
+        if self.update_busy:
+            return
+
         def run() -> None:
             try:
                 releases = updater.fetch_releases()
@@ -870,17 +876,66 @@ class Application:
                         message += " - SHA256SUMS.txt missing; automatic download unavailable"
                     self.latest_release = release
                 self.update_status = message
-                if status_label is not None:
-                    self.root.after(0, lambda: status_label.set(message))
                 LOGGER.info("Update check completed: %s", message)
             except updater.UpdateError as error:
                 self.update_status = "Error"
+                self.latest_release = None
                 LOGGER.error("Update check failed: %s", error)
+                message = f"Error: {error}"
+
+            def refresh() -> None:
                 if status_label is not None:
-                    message = f"Error: {error}"
-                    self.root.after(0, lambda: status_label.set(message))
+                    status_label.set(message)
+                self._refresh_update_controls()
+
+            self.root.after(0, refresh)
 
         threading.Thread(target=run, name="RHWoWSyncUpdateCheck", daemon=True).start()
+
+    def _refresh_update_controls(self) -> None:
+        available = self.latest_release is not None and self.latest_release.checksums is not None
+        for label, button in self._update_controls:
+            if button.winfo_exists():
+                label.set(self.update_status)
+                button.configure(state="normal" if available and not self.update_busy else "disabled")
+
+    def install_update(self) -> None:
+        release = self.latest_release
+        if self.update_busy or release is None or release.checksums is None:
+            return
+        if os.name != "nt" or not getattr(sys, "frozen", False):
+            messagebox.showerror("Update", "Updates can only be installed from the packaged Windows application.")
+            return
+        if not messagebox.askyesno(
+            "Install Update",
+            f"Download and install {release.tag}?\n\n"
+            "The application will stop synchronization, close, and restart.",
+        ):
+            return
+        self.update_busy = True
+        self.update_status = f"Downloading {release.tag}..."
+        self._refresh_update_controls()
+
+        def download() -> None:
+            staged = None
+            try:
+                staged = updater.download_update(release, Path(sys.executable).parent)
+                updater.verify_executable(staged)
+            except (OSError, updater.UpdateError) as error:
+                if staged is not None:
+                    self._discard_staged_update(staged)
+                self.events.put(("update-error", str(error)))
+                return
+            self.events.put(("update-ready", staged))
+
+        threading.Thread(target=download, name="RHWoWSyncUpdateDownload", daemon=True).start()
+
+    @staticmethod
+    def _discard_staged_update(path: Path) -> None:
+        try:
+            path.unlink(missing_ok=True)
+        except OSError as error:
+            LOGGER.error("Could not remove staged update %s: %s", path, error)
 
     def show_settings(self) -> None:
         if getattr(self, "_settings_window", None) and self._settings_window.winfo_exists():
@@ -1004,11 +1059,12 @@ class Application:
         ).pack(anchor="w", padx=16, pady=8)
         tk.Checkbutton(
             updates,
-            text="Automatically download updates (confirmation still required)",
+            text="Automatically download updates (not yet available)",
             variable=update_download,
             fg=TEXT_PRIMARY,
             bg=BG_PRIMARY,
             selectcolor=BG_SECONDARY,
+            state="disabled",
         ).pack(anchor="w", padx=16, pady=8)
         update_status = tk.StringVar(value=self.update_status)
         tk.Label(updates, text="Current: v" + VERSION, fg=TEXT_PRIMARY, bg=BG_PRIMARY).pack(anchor="w", padx=16, pady=4)
@@ -1031,6 +1087,17 @@ class Application:
             padx=10,
             pady=6,
         ).pack(anchor="w", padx=16, pady=8)
+        update_button = tk.Button(
+            updates,
+            text="Install Update",
+            command=self.install_update,
+            bg=ACCENT_GOLD,
+            fg="#171710",
+            relief="flat",
+            padx=10,
+            pady=6,
+        )
+        update_button.pack(anchor="w", padx=16, pady=8)
 
         logging_page = pages["Logging"]
         add_page_heading(
@@ -1267,6 +1334,19 @@ class Application:
             padx=10,
             pady=6,
         ).pack(anchor="w", padx=16, pady=8)
+        about_update_button = tk.Button(
+            about,
+            text="Install Update",
+            command=self.install_update,
+            bg=ACCENT_GOLD,
+            fg="#171710",
+            relief="flat",
+            padx=10,
+            pady=6,
+        )
+        about_update_button.pack(anchor="w", padx=16, pady=8)
+        self._update_controls = [(update_status, update_button), (about_status, about_update_button)]
+        self._refresh_update_controls()
         tk.Button(
             about,
             text="Open GitHub Releases",
@@ -1662,6 +1742,9 @@ class Application:
                     self.status.set(t("status_paused_msg"))
                     self.icon.icon = icon_image("#e0a020")
             elif action == "quit":
+                if self.update_busy:
+                    messagebox.showwarning("Update", "Please wait for the update to finish.")
+                    continue
                 close_check = getattr(self, "queue_close_check", None)
                 if close_check is not None and not close_check():
                     continue
@@ -1671,6 +1754,30 @@ class Application:
                     self.queue_window = None
                 self.stop.set()
                 self.status.set(t("status_shutting_down"))
+            elif action == "update-error":
+                self.update_busy = False
+                self.update_status = f"Update failed: {payload}"
+                self._refresh_update_controls()
+                LOGGER.error("Update failed: %s", payload)
+                messagebox.showerror("Update", self.update_status)
+            elif action == "update-ready":
+                close_check = getattr(self, "queue_close_check", None)
+                if close_check is not None and not close_check():
+                    self._discard_staged_update(payload)
+                    self.update_busy = False
+                    self.update_status = "Update cancelled"
+                    self._refresh_update_controls()
+                    continue
+                self.pending_update = payload
+                self.maintenance = False
+                if self.queue_window and self.queue_window.winfo_exists():
+                    self.queue_window.destroy()
+                    self.queue_window = None
+                    self.queue_close_check = None
+                self.stop.set()
+                self.status.set(t("status_shutting_down"))
+                self.update_status = "Waiting for synchronization to stop..."
+                self._refresh_update_controls()
             elif action == "status":
                 message, color = payload
                 if self.paused.is_set():
@@ -1686,6 +1793,22 @@ class Application:
             and not getattr(self, "maintenance", False)
             and (self.worker is None or not self.worker.is_alive())
         ):
+            if self.pending_update is not None:
+                try:
+                    updater.start_install_helper(Path(sys.executable), self.pending_update)
+                except (OSError, updater.UpdateError) as error:
+                    self._discard_staged_update(self.pending_update)
+                    self.pending_update = None
+                    self.update_busy = False
+                    self.stop.clear()
+                    self.update_status = f"Update failed: {error}"
+                    self._refresh_update_controls()
+                    LOGGER.error("Could not install update: %s", error)
+                    messagebox.showerror("Update", self.update_status)
+                    if self.config and not self.needs_pairing:
+                        self.start()
+                    self.root.after(200, self.pump)
+                    return
             self.icon.stop()
             self.root.destroy()
             return

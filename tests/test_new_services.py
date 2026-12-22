@@ -1,5 +1,11 @@
+import base64
 import hashlib
+import os
+import queue
+import shutil
+import subprocess
 import sys
+import threading
 from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
@@ -94,7 +100,8 @@ def test_update_status_explains_missing_checksum():
     entry["assets"].pop()
     root = Mock()
     root.after.side_effect = lambda delay, callback: callback()
-    app = SimpleNamespace(settings={"updates": {"beta_access": True}}, root=root)
+    app = SimpleNamespace(settings={"updates": {"beta_access": True}}, root=root, update_busy=False)
+    app._refresh_update_controls = Mock()
     label = Mock()
     with (
         patch.object(tray, "VERSION", "1.0.1-rc.2"),
@@ -150,6 +157,159 @@ def test_update_download_writes_only_validated_executable(tmp_path):
     with patch.object(updater, "_download", side_effect=[checksum, b"executable"]):
         result = updater.download_update(selected, tmp_path)
     assert result.read_bytes() == b"executable"
+
+
+def test_install_button_is_disabled_without_checksum():
+    from rh_wow_forever_sync.ui import tray
+
+    entry, _ = release("v1.2.0")
+    entry["assets"].pop()
+    app = tray.Application.__new__(tray.Application)
+    app.latest_release = updater.select_release([entry], "1.0.0", False)
+    app.update_busy = False
+    app.update_status = "Missing checksum"
+    label, button = Mock(), Mock()
+    button.winfo_exists.return_value = True
+    app._update_controls = [(label, button)]
+    app._refresh_update_controls()
+    button.configure.assert_called_once_with(state="disabled")
+    label.set.assert_called_once_with("Missing checksum")
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows updater")
+def test_install_button_downloads_only_after_confirmation(tmp_path):
+    from rh_wow_forever_sync.ui import tray
+
+    entry, _ = release("v1.2.0")
+    app = tray.Application.__new__(tray.Application)
+    app.latest_release = updater.select_release([entry], "1.0.0", False)
+    app.update_busy = False
+    app._update_controls = []
+    app.events = queue.Queue()
+    staged = tmp_path / "update.exe"
+    with (
+        patch.object(tray.sys, "frozen", True, create=True),
+        patch.object(tray.messagebox, "askyesno", side_effect=[False, True]),
+        patch.object(updater, "download_update", return_value=staged) as download,
+        patch.object(updater, "verify_executable") as verify,
+        patch.object(tray.threading, "Thread") as thread,
+    ):
+        thread.side_effect = lambda **kwargs: SimpleNamespace(start=kwargs["target"])
+        app.install_update()
+        download.assert_not_called()
+        app.install_update()
+    download.assert_called_once()
+    verify.assert_called_once_with(staged)
+    assert app.events.get_nowait() == ("update-ready", staged)
+    assert app.update_busy
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows updater")
+def test_failed_runtime_check_discards_download_and_does_not_install(tmp_path):
+    from rh_wow_forever_sync.ui import tray
+
+    entry, _ = release("v1.2.0")
+    app = tray.Application.__new__(tray.Application)
+    app.latest_release = updater.select_release([entry], "1.0.0", False)
+    app.update_busy = False
+    app._update_controls = []
+    app.events = queue.Queue()
+    staged = tmp_path / "update.exe"
+    staged.write_bytes(b"invalid")
+    with (
+        patch.object(tray.sys, "frozen", True, create=True),
+        patch.object(tray.messagebox, "askyesno", return_value=True),
+        patch.object(updater, "download_update", return_value=staged),
+        patch.object(updater, "verify_executable", side_effect=updater.UpdateError("invalid executable")),
+        patch.object(updater, "start_install_helper") as helper,
+        patch.object(tray.threading, "Thread") as thread,
+    ):
+        thread.side_effect = lambda **kwargs: SimpleNamespace(start=kwargs["target"])
+        app.install_update()
+    assert app.events.get_nowait() == ("update-error", "invalid executable")
+    assert not staged.exists()
+    helper.assert_not_called()
+
+
+def test_update_waits_for_sync_worker_before_starting_helper(tmp_path):
+    from rh_wow_forever_sync.ui import tray
+
+    app = tray.Application.__new__(tray.Application)
+    staged = tmp_path / "update.exe"
+    app.events = queue.Queue()
+    app.events.put(("update-ready", staged))
+    app.stop = threading.Event()
+    app.worker = Mock()
+    app.worker.is_alive.side_effect = [True, False]
+    app.queue_close_check = None
+    app.queue_window = None
+    app.pending_update = None
+    app.latest_release = None
+    app.update_busy = True
+    app._update_controls = []
+    app.status = Mock()
+    app.root = Mock()
+    app.icon = Mock()
+    with patch.object(updater, "start_install_helper") as helper:
+        app.pump()
+        helper.assert_not_called()
+        assert app.stop.is_set()
+        app.pump()
+    helper.assert_called_once_with(Path(sys.executable), staged)
+    app.root.destroy.assert_called_once()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows updater")
+def test_update_helper_replaces_only_isolated_test_files(tmp_path):
+    system = Path(os.environ["SystemRoot"]) / "System32"
+    original = tmp_path / "RHWoWSync.exe"
+    staged = tmp_path / "download.exe"
+    shutil.copyfile(system / "where.exe", original)
+    shutil.copyfile(system / "whoami.exe", staged)
+    original_data, staged_data = original.read_bytes(), staged.read_bytes()
+    parent = subprocess.Popen([sys.executable, "-c", "pass"])
+    parent.wait(timeout=30)
+    script = Path(updater.__file__).with_name("apply_update.ps1").read_text(encoding="utf-8")
+    environment = os.environ.copy()
+    environment.update(RH_UPDATE_PID=str(parent.pid), RH_UPDATE_EXECUTABLE=str(original), RH_UPDATE_STAGED=str(staged))
+    encoded = base64.b64encode(script.encode("utf-16le")).decode("ascii")
+    subprocess.run(
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
+        env=environment,
+        creationflags=subprocess.CREATE_NO_WINDOW,
+        capture_output=True,
+        timeout=30,
+        check=True,
+    )
+    assert original.read_bytes() == staged_data
+    assert Path(str(staged) + ".backup").read_bytes() == original_data
+    assert not staged.exists()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows updater")
+def test_update_helper_restores_original_when_replacement_fails(tmp_path):
+    original = tmp_path / "RHWoWSync.exe"
+    original.write_bytes(b"original")
+    staged = tmp_path / "missing.exe"
+    parent = subprocess.Popen([sys.executable, "-c", "pass"])
+    parent.wait(timeout=30)
+    script = Path(updater.__file__).with_name("apply_update.ps1").read_text(encoding="utf-8")
+    assert script.count("    Show-UpdateError $failure $backup") == 1
+    script = script.replace("    Show-UpdateError $failure $backup", "    throw $failure")
+    environment = os.environ.copy()
+    environment.update(RH_UPDATE_PID=str(parent.pid), RH_UPDATE_EXECUTABLE=str(original), RH_UPDATE_STAGED=str(staged))
+    encoded = base64.b64encode(script.encode("utf-16le")).decode("ascii")
+    result = subprocess.run(
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
+        env=environment,
+        creationflags=subprocess.CREATE_NO_WINDOW,
+        capture_output=True,
+        timeout=30,
+        check=False,
+    )
+    assert result.returncode != 0
+    assert original.read_bytes() == b"original"
+    assert not Path(str(staged) + ".backup").exists()
 
 
 def test_game_detection_and_direct_launch(tmp_path):

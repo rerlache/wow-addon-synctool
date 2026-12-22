@@ -33,6 +33,7 @@ version_info = VSVersionInfo(
 )
 
 datas = [('assets/RHWoWFToolsLogo-Compact.png', 'assets'), ('assets/RHWoWFToolsLogo-Compact.ico', 'assets'), ('assets/RHWoWFToolsLogo-Header.png', 'assets'), ('assets/RHWoWFToolsLogo-Square.png', 'assets')]
+datas += [('src\\rh_wow_forever_sync\\core\\apply_update.ps1', 'rh_wow_forever_sync\\core')]
 datas += copy_metadata('Pillow')
 datas += copy_metadata('pystray')
 

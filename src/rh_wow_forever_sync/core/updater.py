@@ -1,8 +1,11 @@
 """GitHub release selection and integrity-checked downloads."""
 
+import base64
 import hashlib
 import json
+import os
 import re
+import subprocess
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -11,6 +14,8 @@ from urllib.parse import urljoin, urlsplit
 from urllib.request import Request, urlopen
 
 import requests
+
+from .api.http import system_trust_session
 
 REPOSITORY = "rerlache/wow-addon-synctool"
 API = f"https://api.github.com/repos/{REPOSITORY}/releases"
@@ -219,12 +224,16 @@ def _download(asset: Asset, limit: int, session: requests.Session | None = None)
     try:
         for _ in range(6):
             parts = urlsplit(url)
+            try:
+                port = parts.port
+            except ValueError as error:
+                raise UpdateError("Invalid update download URL") from error
             if (
                 parts.scheme != "https"
                 or parts.hostname not in DOWNLOAD_HOSTS
                 or parts.username
                 or parts.password
-                or parts.port not in (None, 443)
+                or port not in (None, 443)
             ):
                 raise UpdateError("Untrusted update download URL")
             response = session.get(url, timeout=(5, 60), stream=True, allow_redirects=False)
@@ -256,7 +265,17 @@ def _download(asset: Asset, limit: int, session: requests.Session | None = None)
 def download_update(release: Release, directory: Path, session: requests.Session | None = None) -> Path:
     if release.checksums is None:
         raise UpdateError(f"Cannot download {release.tag}: SHA256SUMS.txt is missing; use the GitHub release page")
-    client = session or requests.Session()
+    client = session if session is not None else system_trust_session()
+    try:
+        return _download_verified_update(release, directory, client)
+    finally:
+        if session is None:
+            client.close()
+
+
+def _download_verified_update(release: Release, directory: Path, client: requests.Session) -> Path:
+    if release.checksums is None:
+        raise UpdateError("Cannot download an update without SHA256SUMS.txt")
     checksum_data = _download(release.checksums, MAX_CHECKSUMS, client)
     try:
         lines = checksum_data.decode("ascii").splitlines()
@@ -285,3 +304,48 @@ def download_update(release: Release, directory: Path, session: requests.Session
             path.unlink(missing_ok=True)
         raise
     return path
+
+
+def verify_executable(path: Path) -> None:
+    environment = os.environ.copy()
+    environment["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+    try:
+        result = subprocess.run(
+            [str(path), "--check"],
+            cwd=str(path.parent),
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=90,
+            env=environment,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise UpdateError(f"Could not check the downloaded executable: {error}") from error
+    if result.returncode:
+        detail = (result.stderr or result.stdout).strip()
+        raise UpdateError(f"Downloaded executable failed its runtime check: {detail or result.returncode}")
+
+
+def start_install_helper(executable: Path, staged: Path) -> None:
+    if os.name != "nt":
+        raise UpdateError("Installing updates is supported only on Windows")
+    script = Path(__file__).with_name("apply_update.ps1").read_text(encoding="utf-8")
+    environment = os.environ.copy()
+    environment.update(
+        RH_UPDATE_PID=str(os.getpid()),
+        RH_UPDATE_EXECUTABLE=str(executable),
+        RH_UPDATE_STAGED=str(staged),
+        PYINSTALLER_RESET_ENVIRONMENT="1",
+    )
+    encoded = base64.b64encode(script.encode("utf-16le")).decode("ascii")
+    try:
+        subprocess.Popen(
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
+            env=environment,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+            close_fds=True,
+        )
+    except OSError as error:
+        raise UpdateError(f"Could not start the update helper: {error}") from error

@@ -28,6 +28,8 @@ class QueueDialogLifecycleTest(unittest.TestCase):
         self.app.worker.is_alive.return_value = True
         self.app.queue_window = None
         self.app.maintenance = False
+        self.app.update_busy = False
+        self.app.pending_update = None
         self.app.start = MagicMock()
 
     def test_editor_waits_for_worker_to_stop_before_accessing_queue(self):
