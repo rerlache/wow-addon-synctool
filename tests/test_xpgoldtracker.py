@@ -107,7 +107,7 @@ class XPGoldTrackerTest(unittest.TestCase):
         with self.assertLogs("RHWoWSync", level="INFO") as logs:
             snapshots = self.adapter.extract_characters(self.forever)
         self.assertEqual(snapshots, [])
-        self.assertIn(str(path), "\n".join(logs.output))
+        self.assertIn(str(path.resolve()), "\n".join(logs.output))
         self.assertIn("XPGoldDB is nil", "\n".join(logs.output))
 
     def test_sync_includes_valid_sources_when_another_character_is_uninitialized(self):
