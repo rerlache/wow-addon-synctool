@@ -156,7 +156,18 @@ When you run the sync tool:
    - SyncInbox in `_forever_\Interface\addons\<AddonName>\Core\SyncInbox.lua`
 4. **API Setup**: Configure HTTPS connection to your web portal
 5. **Device Pairing**: Generate and exchange pairing codes with the web portal
-6. **Automatic Sync**: The tool handles sync in the background
+6. **Addon connection**: The paired window shows your Connection ID and a Copy
+   button for it and each addon command. The Connection ID links an addon to
+   RHWoWSync; it is distinct from the Account ID and is not a password or API
+   token. Web synchronization is optional for the addons.
+7. **Activate each desired addon**: Copy its complete command from the window
+   (with your actual Connection ID), enter it in WoW, type `/reload`, exit WoW,
+   then select **Sync Now**:
+   - SagaLog: `/sagalogsync <Connection-ID>`
+   - XPGoldTracker: `/xgtsync <Connection-ID>`
+
+   XPGoldTracker portal sync has the compatibility limitation noted above.
+8. **Automatic Sync**: The tool handles subsequent syncs in the background
 
 If the portal reports that the device has been revoked, the client opens setup
 again. A network failure or another API error does not reset the pairing.

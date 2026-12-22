@@ -34,6 +34,14 @@ TRANSLATIONS = {
         "btn_pair_start": "Verbinden und Starten",
         "btn_disconnect": "Trennen",
         "btn_sync_now": "Jetzt Synchronisieren",
+        "btn_copy": "Kopieren",
+        "connection_title": "Addon-Verbindung",
+        "connection_id": "Verbindungs-ID",
+        "connection_help": (
+            "Die Verbindungs-ID verknüpft deine Addons mit RHWoWSync. Web-Synchronisierung ist für die "
+            "Addons optional. Die Verbindungs-ID ist weder die Account-ID noch ein Passwort oder API-Token."
+        ),
+        "connection_steps": "Für jedes gewünschte Addon: Befehl im Spiel eingeben → /reload → WoW beenden → Sync.",
         "queue_title": "Warteschlange",
         "queue_wait": (
             "Synchronisierung wird angehalten. "
@@ -114,7 +122,7 @@ TRANSLATIONS = {
         ),
         "label_no_direct_save": "SavedVariables werden nur bei geschlossenem WoW und mit Backup geändert.",
         "label_disable": "Zum Deaktivieren",
-        "label_disable_instruction": "/rhaddonSync off, /reload eingeben und dieses Tool beenden",
+        "label_disable_instruction": "Synchronisierung in den Addons deaktivieren und dieses Tool beenden",
         "label_exit_tool": "",
         "label_revoke": "Geräte-Zugriff auf der Website widerrufen falls nötig.",
         "label_config_location": "Lokale Konfiguration, Warteschlange und Logs",
@@ -159,6 +167,14 @@ TRANSLATIONS = {
         "btn_pair_start": "Pair and Start",
         "btn_disconnect": "Disconnect",
         "btn_sync_now": "Sync Now",
+        "btn_copy": "Copy",
+        "connection_title": "Addon connection",
+        "connection_id": "Connection ID",
+        "connection_help": (
+            "The Connection ID links your addons to RHWoWSync. Web synchronization is optional for the addons. "
+            "The Connection ID is not the Account ID, a password, or an API token."
+        ),
+        "connection_steps": "For each desired addon: enter its command in-game → /reload → exit WoW → Sync.",
         "queue_title": "Queue",
         "queue_wait": "Stopping synchronization. An active request must finish first.",
         "queue_help": "Select an entry and edit its JSON fields. Archived entries are read-only. "
@@ -230,7 +246,7 @@ TRANSLATIONS = {
         ),
         "label_no_direct_save": "SavedVariables are changed only while WoW is closed and with a backup.",
         "label_disable": "To disable",
-        "label_disable_instruction": "/rhaddonSync off, /reload and exit this tool",
+        "label_disable_instruction": "Disable synchronization in the addons and exit this tool",
         "label_exit_tool": "",
         "label_revoke": "Revoke device access on the website if needed.",
         "label_config_location": "Local config, queue and logs",

@@ -393,11 +393,71 @@ class Application:
                 selected_addons = self.config.get("selected_addons", [addon_name])
                 saved_vars_text = self.config["saved"]
 
+            connection = self.config["connection"]
+            tk.Label(
+                panel, text=t("connection_title"), fg=ACCENT_GOLD, bg=BG_PRIMARY, font=("Arial", 11, "bold")
+            ).pack(anchor="w", pady=(0, 4))
+            tk.Label(
+                panel,
+                text=t("connection_help"),
+                wraplength=700,
+                justify="left",
+                fg=TEXT_SECONDARY,
+                bg=BG_PRIMARY,
+                font=("Arial", 9),
+            ).pack(anchor="w", pady=(0, 6))
+
+            def copyable_row(label: str, value: str) -> None:
+                row = tk.Frame(panel, bg=BG_PRIMARY)
+                row.pack(fill="x", pady=(0, 4))
+                tk.Label(
+                    row, text=label, width=15, anchor="w", fg=TEXT_PRIMARY, bg=BG_PRIMARY, font=("Arial", 9, "bold")
+                ).pack(side="left")
+
+                def copy_value() -> None:
+                    window.clipboard_clear()
+                    window.clipboard_append(value)
+
+                tk.Button(
+                    row,
+                    text=t("btn_copy"),
+                    command=copy_value,
+                    bg=BORDER_COLOR,
+                    fg=TEXT_PRIMARY,
+                    font=("Arial", 9),
+                    relief="flat",
+                    padx=8,
+                    cursor="hand2",
+                ).pack(side="right", padx=(8, 0))
+                entry = tk.Entry(
+                    row,
+                    readonlybackground=BG_SECONDARY,
+                    fg=TEXT_PRIMARY,
+                    font=("Arial", 10),
+                    relief="flat",
+                    exportselection=False,
+                )
+                entry.insert(0, value)
+                entry.configure(state="readonly")
+                entry.pack(side="left", fill="x", expand=True)
+
+            copyable_row(t("connection_id"), connection)
+            copyable_row("SagaLog", f"/sagalogsync {connection}")
+            copyable_row("XPGoldTracker", f"/xgtsync {connection}")
+            tk.Label(
+                panel,
+                text=t("connection_steps"),
+                wraplength=700,
+                justify="left",
+                fg=TEXT_PRIMARY,
+                bg=BG_PRIMARY,
+                font=("Arial", 9),
+            ).pack(anchor="w", pady=(2, 8))
+
             addons_text = ", ".join(selected_addons) if selected_addons else "Unknown"
-            command = f"/rhaddonSync {self.config['connection']}"
             text = (
                 f"API: {self.config['api']}\nAddon: {addons_text}\nSavedVariables:\n{saved_vars_text}\n\n"
-                f"{t('label_in_game_activation')}:\n" + command + f"\n{t('label_reload')}. {t('label_web_import')}.\n\n"
+                f"{t('label_web_import')}.\n\n"
                 f"{t('status_synced')}: {t('status_waiting')}/{t('status_paused')}. {t('status_error')}.\n"
                 f"{t('label_check_frequency')}\n"
                 f"{t('label_no_direct_save')}\n\n"
@@ -418,15 +478,21 @@ class Application:
             )
             box.insert("1.0", text)
             box.configure(state="disabled")
-            box.pack(fill="both", expand=True, pady=(0, 12))
 
             # Language selection and Sync button row
             button_frame = tk.Frame(panel, bg=BG_PRIMARY)
-            button_frame.pack(fill="x", pady=(0, 12))
+            button_frame.pack(side="bottom", fill="x", pady=(0, 12))
+            box.pack(fill="both", expand=True, pady=(0, 12))
 
             # Language selector
+            language_frame = tk.Frame(button_frame, bg=BG_PRIMARY)
+            language_frame.pack(fill="x", pady=(0, 4))
             lang_label = tk.Label(
-                button_frame, text=t("config_language") + ":", fg=ACCENT_GOLD, bg=BG_PRIMARY, font=("Arial", 9, "bold")
+                language_frame,
+                text=t("config_language") + ":",
+                fg=ACCENT_GOLD,
+                bg=BG_PRIMARY,
+                font=("Arial", 9, "bold"),
             )
             lang_label.pack(side="left", padx=(0, 8))
 
@@ -442,7 +508,7 @@ class Application:
 
             for lang_code, lang_name in [("de", "Deutsch"), ("en", "English")]:
                 lang_radio = tk.Radiobutton(
-                    button_frame,
+                    language_frame,
                     text=lang_name,
                     variable=lang_var,
                     value=lang_code,
@@ -457,8 +523,10 @@ class Application:
                 lang_radio.pack(side="left", padx=(0, 16))
 
             # Sync button with website styling
+            actions = tk.Frame(button_frame, bg=BG_PRIMARY)
+            actions.pack(fill="x")
             sync_btn = tk.Button(
-                button_frame,
+                actions,
                 text=t("btn_sync_now"),
                 command=self.wake.set,
                 bg=ACCENT_GOLD,
@@ -473,7 +541,7 @@ class Application:
             )
             sync_btn.pack(side="right")
             queue_btn = tk.Button(
-                button_frame,
+                actions,
                 text=t("queue_title"),
                 command=self.show_queue,
                 bg=BG_SECONDARY,
@@ -485,7 +553,7 @@ class Application:
             )
             queue_btn.pack(side="right", padx=(0, 8))
             settings_btn = tk.Button(
-                button_frame,
+                actions,
                 text="Settings",
                 command=self.show_settings,
                 bg=BG_SECONDARY,
@@ -497,7 +565,7 @@ class Application:
             )
             settings_btn.pack(side="right", padx=(0, 8))
             launch_btn = tk.Button(
-                button_frame,
+                actions,
                 text="Launch WoW: Forever",
                 command=self.launch_game,
                 bg=BG_SECONDARY,
