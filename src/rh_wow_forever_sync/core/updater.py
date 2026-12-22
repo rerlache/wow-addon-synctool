@@ -1,0 +1,188 @@
+"""GitHub release selection and integrity-checked downloads."""
+
+import hashlib
+import re
+import tempfile
+from dataclasses import dataclass
+from pathlib import Path
+from urllib.parse import urljoin, urlsplit
+
+import requests
+
+REPOSITORY = "rerlache/wow-addon-synctool"
+API = f"https://api.github.com/repos/{REPOSITORY}/releases"
+TAG = re.compile(
+    r"v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)"
+    r"(?:-(alpha|beta|rc)\.(0|[1-9]\d*))?"
+)
+DOWNLOAD_HOSTS = {"github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"}
+MAX_EXECUTABLE = 200 * 1024 * 1024
+MAX_CHECKSUMS = 1024 * 1024
+
+
+class UpdateError(ValueError):
+    pass
+
+
+def version_key(version: str) -> tuple[int, int, int, int, int]:
+    match = TAG.fullmatch(version if version.startswith("v") else "v" + version)
+    if not match:
+        raise UpdateError(f"Invalid version: {version}")
+    major, minor, patch = (int(value) for value in match.group(1, 2, 3))
+    stage = {None: 3, "alpha": 0, "beta": 1, "rc": 2}[match.group(4)]
+    return major, minor, patch, stage, int(match.group(5) or 0)
+
+
+@dataclass(frozen=True)
+class Asset:
+    name: str
+    url: str
+    size: int
+
+
+@dataclass(frozen=True)
+class Release:
+    tag: str
+    notes: str
+    prerelease: bool
+    executable: Asset
+    checksums: Asset
+
+
+def _asset(release: dict, tag: str, name: str, limit: int) -> Asset:
+    assets = release.get("assets")
+    if not isinstance(assets, list):
+        raise UpdateError("Release asset list is invalid")
+    found = [item for item in assets if isinstance(item, dict) and item.get("name") == name]
+    if len(found) != 1:
+        raise UpdateError(f"Release must contain exactly one {name}")
+    item = found[0]
+    size = item.get("size")
+    url = item.get("browser_download_url")
+    expected = f"https://github.com/{REPOSITORY}/releases/download/{tag}/{name}"
+    if not isinstance(size, int) or isinstance(size, bool) or not 0 < size <= limit or url != expected:
+        raise UpdateError(f"Invalid release asset: {name}")
+    return Asset(name, url, size)
+
+
+def select_release(releases: list, installed: str, beta_access: bool) -> Release | None:
+    installed_key = version_key(installed)
+    candidates = []
+    for item in releases:
+        if not isinstance(item, dict) or item.get("draft") is not False:
+            continue
+        tag = item.get("tag_name")
+        if not isinstance(tag, str) or not TAG.fullmatch(tag):
+            continue
+        prerelease = "-" in tag
+        if item.get("prerelease") is not prerelease:
+            raise UpdateError(f"Release channel does not match tag {tag}")
+        if prerelease and not beta_access:
+            continue
+        key = version_key(tag)
+        if key > installed_key:
+            candidates.append((key, item))
+    if not candidates:
+        return None
+    _, release = max(candidates, key=lambda pair: pair[0])
+    tag = release["tag_name"]
+    notes = release.get("body")
+    if notes is not None and not isinstance(notes, str):
+        raise UpdateError("Invalid release notes")
+    return Release(
+        tag, notes or "", "-" in tag,
+        _asset(release, tag, "RHWoWSync.exe", MAX_EXECUTABLE),
+        _asset(release, tag, "SHA256SUMS.txt", MAX_CHECKSUMS),
+    )
+
+
+def fetch_releases(session: requests.Session | None = None) -> list:
+    client = session or requests.Session()
+    releases = []
+    try:
+        for page in range(1, 21):
+            response = client.get(
+                API, params={"per_page": 100, "page": page}, timeout=(5, 20),
+                headers={"Accept": "application/vnd.github+json", "User-Agent": "RHWoWSync-Updater"},
+                allow_redirects=False,
+            )
+            if response.status_code in (403, 429):
+                raise UpdateError("GitHub rate limit or access restriction; try again later")
+            response.raise_for_status()
+            batch = response.json()
+            if not isinstance(batch, list):
+                raise UpdateError("Invalid GitHub releases response")
+            releases.extend(batch)
+            if len(batch) < 100:
+                return releases
+    except (requests.RequestException, ValueError) as error:
+        if isinstance(error, UpdateError):
+            raise
+        raise UpdateError("GitHub update check failed") from error
+    raise UpdateError("GitHub release list exceeds the supported page limit")
+
+
+def _download(asset: Asset, limit: int, session: requests.Session) -> bytes:
+    url = asset.url
+    try:
+        for _ in range(6):
+            parts = urlsplit(url)
+            if (parts.scheme != "https" or parts.hostname not in DOWNLOAD_HOSTS or parts.username
+                    or parts.password or parts.port not in (None, 443)):
+                raise UpdateError("Untrusted update download URL")
+            response = session.get(url, timeout=(5, 60), stream=True, allow_redirects=False)
+            try:
+                if response.status_code in (301, 302, 303, 307, 308):
+                    location = response.headers.get("Location")
+                    if not location:
+                        raise UpdateError("Update redirect has no destination")
+                    url = urljoin(url, location)
+                    continue
+                response.raise_for_status()
+                chunks = []
+                length = 0
+                for chunk in response.iter_content(chunk_size=65536):
+                    length += len(chunk)
+                    if length > limit or length > asset.size:
+                        raise UpdateError(f"Download exceeds expected size: {asset.name}")
+                    chunks.append(chunk)
+                if length != asset.size:
+                    raise UpdateError(f"Incomplete download: {asset.name}")
+                return b"".join(chunks)
+            finally:
+                response.close()
+    except requests.RequestException as error:
+        raise UpdateError(f"Could not download {asset.name}") from error
+    raise UpdateError("Too many update redirects")
+
+
+def download_update(release: Release, directory: Path, session: requests.Session | None = None) -> Path:
+    client = session or requests.Session()
+    checksum_data = _download(release.checksums, MAX_CHECKSUMS, client)
+    try:
+        lines = checksum_data.decode("ascii").splitlines()
+    except UnicodeError as error:
+        raise UpdateError("Invalid checksum file encoding") from error
+    matches = [
+        match.group(1).lower()
+        for line in lines
+        if (match := re.fullmatch(r"([0-9a-fA-F]{64}) [ *]RHWoWSync\.exe", line))
+    ]
+    if len(matches) != 1:
+        raise UpdateError("Checksum file must contain one RHWoWSync.exe entry")
+    data = _download(release.executable, MAX_EXECUTABLE, client)
+    if hashlib.sha256(data).hexdigest() != matches[0]:
+        raise UpdateError("Downloaded executable checksum mismatch")
+    directory.mkdir(parents=True, exist_ok=True)
+    path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            prefix="RHWoWSync-update-", suffix=".exe", dir=directory, delete=False
+        ) as file:
+            path = Path(file.name)
+            file.write(data)
+    except OSError:
+        if path is not None:
+            path.unlink(missing_ok=True)
+        raise
+    return path

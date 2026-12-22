@@ -19,8 +19,7 @@ def prepare_notes(tag: str, app_version: str, changelog: str) -> tuple[bool, str
     parts = match.group(1, 2, 3)
     if any(int(part) > 65535 for part in parts):
         raise ValueError("Windows version components must not exceed 65535")
-    core_version = ".".join(parts)
-    if app_version != core_version:
+    if app_version != tag[1:]:
         raise ValueError(f"Application version {app_version} does not match tag {tag}")
 
     version = tag[1:]

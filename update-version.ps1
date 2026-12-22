@@ -27,8 +27,8 @@ param(
 $ErrorActionPreference = 'Stop'
 
 # Validiere Versionsformat
-if (-not ($NewVersion -match '^\d+\.\d+\.\d+(-[a-zA-Z0-9]+)?$')) {
-    throw "Invalid version format. Use semantic versioning (e.g., 1.0.0, 2.1.3-beta)"
+if (-not ($NewVersion -cmatch '^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-(alpha|beta|rc)\.(0|[1-9]\d*))?$')) {
+    throw "Invalid version format. Use e.g. 1.0.0 or 2.1.3-beta.1"
 }
 
 $repoRoot = $PSScriptRoot
@@ -52,7 +52,6 @@ if ($versionContent -match '__version__\s*=\s*"([^"]+)"') {
 Write-Host ""
 Write-Host "2️⃣  Aktualisiere version.py..." -ForegroundColor DarkCyan
 $newContent = $versionContent -replace '__version__\s*=\s*"[^"]+"', "__version__ = `"$NewVersion`""
-$newContent = $newContent -replace '__version_info__\s*=\s*\([^)]+\)', "__version_info__ = ($(($NewVersion -split '\.')[0]), $(($NewVersion -split '\.')[1]), $(($NewVersion -split '\.')[2]))"
 $newContent | Set-Content -LiteralPath $versionFile -Encoding UTF8
 Write-Host "   ✓ version.py aktualisiert" -ForegroundColor Green
 

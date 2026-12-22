@@ -15,7 +15,7 @@ EDIT THIS FILE TO UPDATE:
 # VERSION
 # ============================================================================
 __version__ = "1.0.1"
-__version_info__ = (1, 0, 1)  # (major, minor, patch)
+__version_info__ = tuple(int(part) for part in __version__.split("-", 1)[0].split("."))
 
 # ============================================================================
 # AUTHOR & ORGANIZATION
@@ -63,7 +63,7 @@ __platforms__ = ["Windows"]
 
 def _parse_version():
     """Parse semantic version into components."""
-    parts = __version__.split('.')
+    parts = __version__.split('-', 1)[0].split('.')
     return {
         'major': int(parts[0]) if len(parts) > 0 else 0,
         'minor': int(parts[1]) if len(parts) > 1 else 0,

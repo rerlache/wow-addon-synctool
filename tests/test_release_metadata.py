@@ -25,7 +25,7 @@ Not release notes
 
 @pytest.mark.parametrize("tag", ["v1.2.3", "v1.2.3-alpha.0", "v1.2.3-beta.2", "v1.2.3-rc.1"])
 def test_supported_tags(tag):
-    prerelease, notes = prepare_notes(tag, "1.2.3", CHANGELOG)
+    prerelease, notes = prepare_notes(tag, tag[1:], CHANGELOG)
     assert prerelease == ("-" in tag)
     assert "Unreleased changes" not in notes
     assert "Not release notes" not in notes
@@ -41,7 +41,7 @@ def test_invalid_tags_are_rejected(tag):
 
 
 def test_pre_release_without_entry_does_not_use_unreleased():
-    prerelease, notes = prepare_notes("v1.2.3-beta.1", "1.2.3", CHANGELOG)
+    prerelease, notes = prepare_notes("v1.2.3-beta.1", "1.2.3-beta.1", CHANGELOG)
     assert prerelease
     assert "No version-specific changelog entry" in notes
     assert "Unreleased changes" not in notes
@@ -62,7 +62,12 @@ def test_bad_version_or_changelog_is_rejected(app_version, changelog):
 
 
 def test_notes_stop_at_next_level_two_heading():
-    assert prepare_notes("v1.2.3-rc.1", "1.2.3", CHANGELOG)[1] == "- Release candidate\n"
+    assert prepare_notes("v1.2.3-rc.1", "1.2.3-rc.1", CHANGELOG)[1] == "- Release candidate\n"
+
+
+def test_pre_release_requires_full_version_match():
+    with pytest.raises(ValueError, match="does not match tag"):
+        prepare_notes("v1.2.3-rc.1", "1.2.3", CHANGELOG)
 
 
 @pytest.mark.parametrize(("tag", "exit_code"), [("v1.2.3", 0), ("v1.2.4", 1)])

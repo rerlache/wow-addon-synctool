@@ -1,7 +1,7 @@
 # Release Quick-Start
 
 1. Tests und Windows-Build wie in [RELEASES.md](RELEASES.md) prüfen.
-2. Die numerische Basisversion in
+2. Die vollständige Version in
    [version.py](src/rh_wow_forever_sync/version.py) aktualisieren.
 3. Für Stable-Releases einen nichtleeren, versionsgenauen Abschnitt in
    [CHANGELOG.md](CHANGELOG.md) ergänzen. `[Unreleased]` beibehalten.

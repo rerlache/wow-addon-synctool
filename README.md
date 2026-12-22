@@ -16,6 +16,8 @@ Part of the **RH - WoW Forever Tools** suite of World of Warcraft addons crafted
 - 🎮 **Multi-Character**: Sync all characters in a WoW account
 - 🪟 **System Tray**: Lightweight Windows system tray application
 - 🧩 **Modular**: Addon-agnostic design supporting multiple addons with web-sync
+- ⚙️ **Settings**: Central settings for updates, logging and the WoW: Forever game launcher
+- ℹ️ **About**: Update status, repository and local application version
 
 RHToolsCore is optional: SagaLog and XPGoldTracker data can be read without it.
 The XPGoldTracker reader supports both the legacy account-wide `XPGoldTrackerDB`
@@ -161,6 +163,25 @@ again. A network failure or another API error does not reset the pairing.
 After a new pairing, the old configuration is backed up and the previous
 device's local queues remain separate; pending changes are not transferred
 automatically to the new device.
+
+### Settings and About
+
+Open **Settings** from the configured application window or the system tray
+menu. The central page contains General, Updates, Logging, Game Launcher and
+About sections. Settings are stored with the existing
+`%LOCALAPPDATA%\RHWoWSync\config.json` configuration and preserve unknown or
+older fields.
+
+- General: start minimized, tray minimization, Windows autostart consent,
+  language-independent notifications.
+- Updates: automatic update checks, Beta Access warning, download preference
+  and update status. No update is installed without a future confirmed
+  installation step.
+- Logging: file logging, log level, size and backup limits, rotation and
+  diagnostic export. Tokens and common credential fields are redacted.
+- Game Launcher: direct `Wow.exe` launch or Battle.net launch, duplicate
+  detection, launch delay and a manual executable fallback.
+- About: installed version, update channel, update status and GitHub Releases.
 
 ## Development
 

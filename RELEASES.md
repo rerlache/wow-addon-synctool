@@ -31,11 +31,10 @@ Ein erfolgreicher Push auf `main` veröffentlicht **kein** Release.
   Windows-Versionskomponenten dürfen höchstens 65535 sein.
 - Tags müssen annotiert sein. Andere Tags lösen ebenfalls den Workflow aus,
   werden aber abgelehnt.
-- `__version__` und `__version_info__` in
-  [version.py](src/rh_wow_forever_sync/version.py) enthalten die numerische
-  Basisversion `X.Y.Z`, auch bei Pre-Releases. Der Workflow gleicht
-  `__version__` mit dem Tag ab; die Anwendung und die EXE-Metadaten zeigen
-  daher bei einem Pre-Release nur die Basisversion.
+- `__version__` in [version.py](src/rh_wow_forever_sync/version.py) enthält
+  die vollständige Version einschließlich eines möglichen Pre-Release-Zusatzes.
+  `__version_info__` wird daraus abgeleitet und enthält die numerischen
+  Komponenten. Der Workflow gleicht die vollständige Version mit dem Tag ab.
 - Der Abschnitt `[Unreleased]` in [CHANGELOG.md](CHANGELOG.md) bleibt für
   unveröffentlichte Änderungen erhalten. Für einen Stable-Tag ist genau ein
   nichtleerer Abschnitt `## [X.Y.Z]` erforderlich. Bei einem Pre-Release wird
@@ -73,12 +72,17 @@ untersucht werden. Releases derselben Tag-Version laufen nicht parallel.
 - `RHWoWSync.exe`
 - `RHWoWSync-vX.Y.Z-win64.zip` bzw. z. B.
   `RHWoWSync-v1.2.3-rc.1-win64.zip` für ein Pre-Release
+- `SHA256SUMS.txt` mit SHA-256-Prüfsummen für EXE und ZIP
 
 Das ZIP enthält im Wurzelverzeichnis genau `RHWoWSync.exe` und `README.md`
 (aus [RELEASE_README.md](RELEASE_README.md)). Icons und benötigte
 Python-Ressourcen sind gemäß Spec in der Onefile-EXE eingebettet. Der
 Laufzeitcheck prüft unter anderem die gepackten Pillow-/pystray-Metadaten,
 Icons und DPAPI; er ersetzt keinen vollständigen interaktiven Anwendungstest.
+Die Prüfsummendatei erkennt Übertragungsfehler, beweist aber nicht die
+Authentizität des Herausgebers: Wer das Release verändern kann, kann auch
+die Prüfsummen ersetzen. Für stärkeren Schutz sind Codesignierung oder
+verifizierbare Build-Attestierungen gesondert einzurichten.
 
 ## Lokale Prüfung
 

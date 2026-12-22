@@ -9,7 +9,7 @@ from PyInstaller.utils.win32.versioninfo import (
 
 metadata = runpy.run_path('src\\rh_wow_forever_sync\\version.py')
 version = metadata['__version__']
-match = re.fullmatch(r'(\d+)\.(\d+)\.(\d+)(?:-[a-zA-Z0-9]+)?', version)
+match = re.fullmatch(r'(\d+)\.(\d+)\.(\d+)(?:-(?:alpha|beta|rc)\.\d+)?', version)
 if not match or any(int(part) > 65535 for part in match.groups()):
     raise ValueError(f'Unsupported Windows file version: {version}')
 version_tuple = tuple(int(part) for part in match.groups()) + (0,)

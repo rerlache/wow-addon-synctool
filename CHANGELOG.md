@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Central Settings and About page in the Tkinter system-tray window and tray menu.
+- Persistent settings for startup, updates, logging and the WoW game launcher.
+- Redacted log export and configurable rotating file logging.
+- Direct and Battle.net launcher controls with executable detection and mocks.
+- Release-Prüfsummen und vorbereitende Dienste für Einstellungen, Update-Auswahl
+  und Spielstart. Diese Dienste sind noch nicht in die Oberfläche eingebunden;
+  eine automatische Installation ist noch nicht verfügbar.
 - XPGoldTracker-Addon-Support (einseitige Synchronisierung: Gerät → Server)
 - Dynamisches Addon-Registry-System für erweiterbare Multi-Addon-Unterstützung
 - Validierung von SavedVariablesPerCharacter-Daten mit GUID-Prüfung

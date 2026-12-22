@@ -12,7 +12,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from rh_wow_forever_sync.core.synchronization.engine import ApiError, SyncError
 from rh_wow_forever_sync.ui import tray
 
-
 DEVICE = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 
 
@@ -109,7 +108,10 @@ class RevokedDeviceTest(unittest.TestCase):
         backups = list(self.directory.glob("config.revoked-*.json"))
         self.assertEqual(len(backups), 1)
         self.assertEqual(backups[0].read_bytes(), old_config)
-        self.assertEqual(json.loads(self.app.config_path.read_text(encoding="utf-8")), replacement)
+        saved = json.loads(self.app.config_path.read_text(encoding="utf-8"))
+        self.assertEqual(saved["device"], replacement["device"])
+        self.assertEqual(saved["storage_device"], replacement["storage_device"])
+        self.assertIn("settings", saved)
         self.assertEqual(old_queue.read_bytes(), b"old pending queue")
         self.assertNotEqual(tray.storage_directory(self.directory, replacement), self.directory)
         self.assertFalse(self.app.needs_pairing)
