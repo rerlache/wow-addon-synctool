@@ -9,6 +9,9 @@ from tkinter import messagebox, ttk
 from ..core.synchronization.engine import SyncError
 from ..core.synchronization.queue_editor import QueueEntry, list_entries, save_edit
 from ..utils.i18n import t
+from .theme import ACCENT_GOLD, BG_PRIMARY, BG_SECONDARY, BORDER_COLOR, TEXT_PRIMARY
+
+QUEUE_MIN_SIZE = (760, 560)
 
 
 class QueueDialog:
@@ -18,33 +21,93 @@ class QueueDialog:
         self.selected: QueueEntry | None = None
         self.selected_index: str | None = None
 
-        tk.Label(window, text=t("queue_help"), wraplength=800, justify="left").pack(
-            fill="x", padx=12, pady=8
+        window.configure(bg=BG_PRIMARY)
+        buttons = tk.Frame(window, bg=BG_PRIMARY)
+        buttons.pack(side="bottom", fill="x", padx=16, pady=(8, 16))
+        self.refresh_button = tk.Button(
+            buttons, text=t("queue_refresh"), command=self.refresh, bg=BG_SECONDARY, fg=TEXT_PRIMARY,
+            activebackground=BORDER_COLOR, activeforeground=TEXT_PRIMARY, font=("Arial", 10),
+            relief="flat", padx=12, pady=8, cursor="hand2",
         )
-        self.tree = ttk.Treeview(window, columns=("addon", "status", "description"), show="headings", height=8)
+        self.refresh_button.pack(side="left")
+        self.save_button = tk.Button(
+            buttons, text=t("queue_save"), command=self.save, state="disabled", bg=ACCENT_GOLD,
+            fg="#171710", disabledforeground="#706b5e", activebackground="#e9cf92",
+            activeforeground="#171710", font=("Arial", 10, "bold"), relief="flat", padx=12, pady=8,
+            cursor="hand2",
+        )
+        self.save_button.pack(side="right")
+
+        panel = tk.Frame(window, bg=BG_PRIMARY)
+        panel.pack(fill="both", expand=True, padx=16, pady=(16, 0))
+        panel.columnconfigure(0, weight=1)
+        panel.rowconfigure(1, weight=1, minsize=50)
+        panel.rowconfigure(3, weight=3, minsize=80)
+        tk.Label(panel, text=t("queue_help"), wraplength=700, justify="left", anchor="w",
+                 bg=BG_PRIMARY, fg=TEXT_PRIMARY, font=("Arial", 10)).grid(
+                     row=0, column=0, sticky="ew", pady=(0, 12))
+
+        style = ttk.Style(window)
+        for element in ("Treeheading.cell", "Treeheading.border"):
+            name = "Queue." + element
+            if name not in style.element_names():
+                style.element_create(name, "from", "clam", element)
+        style.layout("Queue.Treeview.Heading", [
+            ("Queue.Treeheading.cell", {"sticky": "nswe"}),
+            ("Queue.Treeheading.border", {"sticky": "nswe", "children": [
+                ("Treeheading.padding", {"sticky": "nswe", "children": [
+                    ("Treeheading.image", {"side": "right", "sticky": ""}),
+                    ("Treeheading.text", {"sticky": "we"}),
+                ]}),
+            ]}),
+        ])
+        style.configure("Queue.Treeview", background=BG_SECONDARY, fieldbackground=BG_SECONDARY,
+                        foreground=TEXT_PRIMARY, bordercolor=BORDER_COLOR, borderwidth=0,
+                        font=("Arial", 9))
+        style.map("Queue.Treeview", background=[("selected", ACCENT_GOLD)],
+                  foreground=[("selected", "#171710")])
+        style.configure("Queue.Treeview.Heading", background=BORDER_COLOR, foreground=ACCENT_GOLD,
+                        relief="flat", font=("Arial", 9, "bold"))
+        style.map("Queue.Treeview.Heading", background=[("active", BG_SECONDARY)])
+
+        tree_frame = tk.Frame(panel, bg=BG_PRIMARY)
+        tree_frame.grid(row=1, column=0, sticky="nsew")
+        tree_scroll = tk.Scrollbar(tree_frame, bg=BG_SECONDARY, activebackground=ACCENT_GOLD)
+        tree_scroll.pack(side="right", fill="y")
+        self.tree = ttk.Treeview(tree_frame, columns=("addon", "status", "description"),
+                                 show="headings", height=6, style="Queue.Treeview",
+                                 yscrollcommand=tree_scroll.set)
+        tree_scroll.config(command=self.tree.yview)
         for column, heading, width in (
             ("addon", t("queue_addon"), 150), ("status", t("queue_status"), 100),
             ("description", t("queue_description"), 480),
         ):
             self.tree.heading(column, text=heading)
             self.tree.column(column, width=width)
-        self.tree.pack(fill="x", padx=12)
+        self.tree.pack(fill="both", expand=True)
         self.tree.bind("<<TreeviewSelect>>", self.select)
 
-        tk.Label(window, text=t("queue_json"), anchor="w").pack(fill="x", padx=12, pady=(8, 0))
-        editor_frame = tk.Frame(window)
-        editor_frame.pack(fill="both", expand=True, padx=12)
-        scroll = tk.Scrollbar(editor_frame)
+        tk.Label(panel, text=t("queue_json"), anchor="w", bg=BG_PRIMARY, fg=ACCENT_GOLD,
+                 font=("Arial", 9, "bold")).grid(row=2, column=0, sticky="ew", pady=(12, 4))
+        editor_frame = tk.Frame(panel, bg=BG_PRIMARY)
+        editor_frame.grid(row=3, column=0, sticky="nsew")
+        horizontal_scroll = tk.Scrollbar(editor_frame, orient="horizontal", bg=BG_SECONDARY,
+                                         activebackground=ACCENT_GOLD)
+        horizontal_scroll.pack(side="bottom", fill="x")
+        scroll = tk.Scrollbar(editor_frame, bg=BG_SECONDARY, activebackground=ACCENT_GOLD)
         scroll.pack(side="right", fill="y")
-        self.editor = tk.Text(editor_frame, wrap="none", undo=True, yscrollcommand=scroll.set)
+        self.editor = tk.Text(editor_frame, wrap="none", undo=True, yscrollcommand=scroll.set,
+                              xscrollcommand=horizontal_scroll.set, bg=BG_SECONDARY, fg=TEXT_PRIMARY,
+                              insertbackground=ACCENT_GOLD, selectbackground=ACCENT_GOLD,
+                              selectforeground="#171710", font=("Consolas", 10), relief="flat",
+                              highlightthickness=1, highlightbackground=BORDER_COLOR)
         self.editor.pack(fill="both", expand=True)
         scroll.config(command=self.editor.yview)
+        horizontal_scroll.config(command=self.editor.xview)
         self.editor.configure(state="disabled")
-        buttons = tk.Frame(window)
-        buttons.pack(fill="x", padx=12, pady=10)
-        tk.Button(buttons, text=t("queue_refresh"), command=self.refresh).pack(side="left")
-        self.save_button = tk.Button(buttons, text=t("queue_save"), command=self.save, state="disabled")
-        self.save_button.pack(side="right")
+        window.update_idletasks()
+        window.minsize(max(QUEUE_MIN_SIZE[0], self.refresh_button.winfo_reqwidth()
+                           + self.save_button.winfo_reqwidth() + 48), QUEUE_MIN_SIZE[1])
         self.refresh()
 
     def refresh(self) -> None:

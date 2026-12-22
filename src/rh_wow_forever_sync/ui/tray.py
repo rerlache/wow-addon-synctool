@@ -27,6 +27,7 @@ from ..core.wow.accounts import list_wow_accounts, select_wow_account
 from ..utils.windows import Instance, protect
 from ..utils.i18n import t, set_language, get_language
 from ..version import __version__ as VERSION
+from .theme import ACCENT_GOLD, BG_PRIMARY, BG_SECONDARY, BORDER_COLOR, TEXT_PRIMARY, TEXT_SECONDARY
 
 LOGGER = logging.getLogger("RHWoWSync")
 
@@ -298,14 +299,6 @@ class Application:
         window.title(t("config_title") + " " + VERSION)
         window.geometry("760x700")
         window.protocol("WM_DELETE_WINDOW", window.withdraw)
-        
-        # Website-inspired color scheme
-        BG_PRIMARY = "#111312"      # Dark background
-        BG_SECONDARY = "#1a1c17"    # Slightly lighter for frames
-        TEXT_PRIMARY = "#e8e4d8"    # Light beige text
-        TEXT_SECONDARY = "#b7b7aa"  # Muted text
-        ACCENT_GOLD = "#d7ba78"     # Website gold
-        BORDER_COLOR = "#393a30"    # Border/divider color
         
         # Apply dark theme to window
         window.configure(bg=BG_PRIMARY)
@@ -683,14 +676,18 @@ class Application:
             return
         if self.config is None or self.needs_pairing or self.stop.is_set():
             return
-        from .queue_dialog import QueueDialog
+        from .queue_dialog import QUEUE_MIN_SIZE, QueueDialog
 
         self.maintenance = True
         self.stop.set()
         window = self.queue_window = tk.Toplevel(self.root)
         window.title(t("queue_title"))
         window.geometry("860x640")
-        wait_label = tk.Label(window, text=t("queue_wait"), wraplength=800)
+        window.minsize(*QUEUE_MIN_SIZE)
+        window.iconbitmap(str(_get_window_icon_path()))
+        window.configure(bg=BG_PRIMARY)
+        wait_label = tk.Label(window, text=t("queue_wait"), wraplength=700, bg=BG_PRIMARY,
+                              fg=TEXT_PRIMARY, font=("Arial", 10))
         wait_label.pack(padx=12, pady=20)
         closing = False
         dialog = None

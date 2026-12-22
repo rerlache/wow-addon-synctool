@@ -56,9 +56,11 @@ starting in the small interval after the final check.
 
 Open **Queue** in the configured SyncTool window to inspect SagaLog requests and
 XPGoldTracker snapshots. The sync worker stops after any active request finishes
-and returns to its previous pause state when the queue window closes. Select an editable entry to change its
-JSON fields. Before saving, the tool backs up the database, archives the original
-and creates a new request identity; archived entries remain read-only.
+and returns to its previous pause state when the queue window closes. Select an
+editable entry to change its JSON fields. Before saving, the tool backs up the
+database, archives the original and creates a new request identity; archived
+entries remain read-only.
+The queue window has a minimum size and keeps its action buttons visible when resized.
 
 Only basic local schema checks are performed; the portal may still reject an
 edit. If the previous request actually reached the portal, a replacement can
