@@ -5,6 +5,7 @@ import logging
 from pathlib import Path
 
 from ..base import AddonAdapter
+from ...core.wow.accounts import select_wow_account
 from .manifest import ADDON_NAME, ADDON_ID, DISPLAY_NAME, DESCRIPTION
 from .reader import LuaDataError, read_xp_saved, read_character_saved, extract_xp_snapshot
 
@@ -24,7 +25,8 @@ class XPGoldTrackerAdapter(AddonAdapter):
         """Return the human-readable addon name."""
         return DISPLAY_NAME
 
-    def validate_forever_folder(self, forever_folder: Path, addon_name: str = None) -> dict:
+    def validate_forever_folder(self, forever_folder: Path, addon_name: str = None,
+                                wow_account: str | None = None) -> dict:
         """
         Validate the _forever_ folder structure for XPGoldTracker.
         
@@ -59,7 +61,9 @@ class XPGoldTrackerAdapter(AddonAdapter):
         xp_lua_files = []
         character_files = []
         accounts = set()
-        for account_path in wtf_path.glob("*"):
+        account_paths = ([select_wow_account(forever_folder, wow_account)]
+                         if wow_account is not None else wtf_path.glob("*"))
+        for account_path in account_paths:
             if account_path.is_dir():
                 saved_vars_path = account_path / "SavedVariables"
                 if saved_vars_path.exists():
@@ -103,7 +107,8 @@ class XPGoldTrackerAdapter(AddonAdapter):
         """
         return read_xp_saved(lua_file)
 
-    def extract_characters(self, forever_folder: Path, addon_name: str = None, language: str = "en") -> list:
+    def extract_characters(self, forever_folder: Path, addon_name: str = None, language: str = "en",
+                           wow_account: str | None = None) -> list:
         """
         Extract all characters with XPGoldTracker data from the _forever_ folder.
         
@@ -117,7 +122,7 @@ class XPGoldTrackerAdapter(AddonAdapter):
         """
         characters = []
         seen_guids = set()
-        validation = self.validate_forever_folder(forever_folder, addon_name)
+        validation = self.validate_forever_folder(forever_folder, addon_name, wow_account)
         xp_lua_files = validation["xp_lua_files"]
         
         sources = []

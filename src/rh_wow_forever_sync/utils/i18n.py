@@ -12,6 +12,8 @@ TRANSLATIONS = {
         
         # Status messages
         "status_not_configured": "Nicht eingerichtet.",
+        "status_device_revoked": "Gerätezugriff widerrufen. Bitte erneut koppeln. "
+                                 "Alte Warteschlangen bleiben erhalten und werden nicht automatisch übertragen.",
         "status_configured": "Bereit zum Synchronisieren.",
         "status_syncing": "Synchronisiere...",
         "status_paused": "Synchronisierung unterbrochen.",
@@ -44,6 +46,7 @@ TRANSLATIONS = {
         # Errors
         "err_title": "RH - WoW Forever Tools Sync",
         "err_select_folder": "Wähle bitte einen '_forever_' Ordner",
+        "err_select_account": "Bitte wähle einen WoW-Accountordner aus",
         "err_folder_validation": "Ordner-Validierung fehlgeschlagen: {}",
         "err_no_addon": "Kein Addon mit Sync-Unterstützung gefunden",
         "err_dpapi_failed": "Windows DPAPI Verschlüsselung fehlgeschlagen",
@@ -83,6 +86,7 @@ TRANSLATIONS = {
         "label_last_sync": "Letzte Synchronisierung:",
         "label_code": "6-stelliger Pairing-Code",
         "label_select_forever": "Wähle '_forever_' Ordner",
+        "label_select_account": "WoW-Accountordner",
         "label_in_game_activation": "In-Game-Aktivierung",
         "label_reload": "Dann /reload eingeben",
         "label_web_import": "Web-Änderungen erfordern einen Import /reload und einen weiteren Speichern zur Bestätigung",
@@ -115,6 +119,8 @@ TRANSLATIONS = {
         
         # Status messages
         "status_not_configured": "Not configured.",
+        "status_device_revoked": "Device access revoked. Please pair again. "
+                                 "Previous queues are preserved and are not transferred automatically.",
         "status_configured": "Ready to sync.",
         "status_syncing": "Syncing...",
         "status_paused": "Sync paused.",
@@ -147,6 +153,7 @@ TRANSLATIONS = {
         # Errors
         "err_title": "RH - WoW Forever Tools Sync",
         "err_select_folder": "Please select a '_forever_' folder",
+        "err_select_account": "Please select a WoW account folder",
         "err_folder_validation": "Folder validation failed: {}",
         "err_no_addon": "No addon with sync support found",
         "err_dpapi_failed": "Windows DPAPI encryption failed",
@@ -186,6 +193,7 @@ TRANSLATIONS = {
         "label_last_sync": "Last Sync:",
         "label_code": "6-digit pairing code",
         "label_select_forever": "Select '_forever_' folder",
+        "label_select_account": "WoW account folder",
         "label_in_game_activation": "In-game activation",
         "label_reload": "Then /reload",
         "label_web_import": "Web changes require an import /reload and another save for confirmation",

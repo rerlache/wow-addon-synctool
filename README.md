@@ -108,13 +108,22 @@ requirements.txt       # Python dependencies
 When you run the sync tool:
 
 1. **Select Addon Folder**: Choose the `_forever_` folder (or the game edition folder for your WoW installation)
-2. **Validation**: The tool auto-detects the addon structure:
+2. **Select WoW account**: If multiple folders exist under `WTF\Account`, choose
+   the desired account in the dropdown. A single account is selected automatically.
+   Existing pairings retain the account recorded in their SavedVariables paths.
+3. **Validation**: The tool auto-detects the addon structure:
    - `.toc` file in `_forever_\Interface\addons\<AddonName>\`
    - SavedVariables in `_forever_\WTF\Account\<Account>\SavedVariables\<AddonName>.lua`
    - SyncInbox in `_forever_\Interface\addons\<AddonName>\Core\SyncInbox.lua`
-3. **API Setup**: Configure HTTPS connection to your web portal
-4. **Device Pairing**: Generate and exchange pairing codes with the web portal
-5. **Automatic Sync**: The tool handles sync in the background
+4. **API Setup**: Configure HTTPS connection to your web portal
+5. **Device Pairing**: Generate and exchange pairing codes with the web portal
+6. **Automatic Sync**: The tool handles sync in the background
+
+If the portal reports that the device has been revoked, the client opens setup
+again. A network failure or another API error does not reset the pairing.
+After a new pairing, the old configuration is backed up and the previous
+device's local queues remain separate; pending changes are not transferred
+automatically to the new device.
 
 ## Development
 

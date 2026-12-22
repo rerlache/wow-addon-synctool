@@ -14,6 +14,7 @@ import sys
 import threading
 import time
 import tkinter as tk
+import uuid
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
@@ -21,12 +22,40 @@ import pystray
 from PIL import Image, ImageDraw
 
 from ..addons.sagalog.reader import read_saved
-from ..core.synchronization.engine import GUID, Api, Engine, Store, SyncError, atomic_write
+from ..core.synchronization.engine import GUID, Api, ApiError, Engine, Store, SyncError, atomic_write
+from ..core.wow.accounts import list_wow_accounts, select_wow_account
 from ..utils.windows import Instance, protect
 from ..utils.i18n import t, set_language, get_language
 from ..version import __version__ as VERSION
 
 LOGGER = logging.getLogger("RHWoWSync")
+
+
+def device_revoked(error: ApiError) -> bool:
+    return error.status == 401 and error.code == "DEVICE_REVOKED"
+
+
+def probe_device(api: Api) -> None:
+    try:
+        api.call("GET", "characters")
+    except ApiError as error:
+        if device_revoked(error):
+            raise
+        LOGGER.warning("Device status check failed: %s", error)
+    except (SyncError, ValueError) as error:
+        LOGGER.warning("Device status check failed: %s", error)
+
+
+def storage_directory(directory: Path, config: dict) -> Path:
+    device = config.get("storage_device")
+    if device is None:
+        return directory
+    if not isinstance(device, str) or not GUID.fullmatch(device) or device != config.get("device"):
+        raise SyncError("Invalid device storage binding")
+    path = directory / "devices" / device
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
 
 # Asset paths will be resolved at runtime when needed
 _ASSETS_PATH = None
@@ -70,7 +99,8 @@ def _get_header_logo_path() -> Path:
     return _get_assets_path() / "RHWoWFToolsLogo-Header.png"
 
 
-def validate_addon_folder(forever_folder: Path, addon_slugs: list = None) -> dict:
+def validate_addon_folder(forever_folder: Path, addon_slugs: list = None,
+                          wow_account: str | None = None) -> dict:
     """Find .toc, .lua SavedVariables, and inbox from a _forever_ addon structure.
     
     Args:
@@ -98,9 +128,7 @@ def validate_addon_folder(forever_folder: Path, addon_slugs: list = None) -> dic
         raise SyncError(t("err_no_addon"))
     
     # Find SavedVariables folder
-    wtf_path = forever_folder / "WTF" / "Account"
-    if not wtf_path.exists():
-        raise SyncError(t("err_folder_validation", "WTF\\Account folder not found in _forever_"))
+    account_path = select_wow_account(forever_folder, wow_account)
     
     result = {}
     
@@ -131,18 +159,8 @@ def validate_addon_folder(forever_folder: Path, addon_slugs: list = None) -> dic
                 raise SyncError(t("err_folder_validation", "Install the sync-enabled addon version, fully restart WoW, then /reload"))
         
         # Find SavedVariables for this addon
-        saved = None
-        for account_path in wtf_path.glob("*"):
-            if account_path.is_dir():
-                saved_vars_path = account_path / "SavedVariables"
-                if saved_vars_path.exists():
-                    lua_file = saved_vars_path / f"{addon_name}.lua"
-                    if lua_file.exists():
-                        if saved and saved != lua_file:
-                            raise SyncError(t("err_folder_validation", "Multiple WoW accounts found; ensure only one Account folder exists"))
-                        saved = lua_file
-        
-        if not saved:
+        saved = account_path / "SavedVariables" / f"{addon_name}.lua"
+        if not saved.is_file():
             raise SyncError(t("err_folder_validation", f"SavedVariables '{addon_name}.lua' not found"))
         
         # Inbox is optional (only required for SagaLog)
@@ -157,7 +175,8 @@ def validate_addon_folder(forever_folder: Path, addon_slugs: list = None) -> dic
     return result
 
 
-def find_addon_files(forever_folder: Path, addon_slug: str) -> tuple[Path, Path, Path] | None:
+def find_addon_files(forever_folder: Path, addon_slug: str,
+                     wow_account: str | None = None) -> tuple[Path, Path, Path | None] | None:
     """Find addon files by slug in the _forever_ folder.
     
     Returns:
@@ -188,28 +207,16 @@ def find_addon_files(forever_folder: Path, addon_slug: str) -> tuple[Path, Path,
         addon_name = toc.stem
         
         # Find SavedVariables
-        wtf_path = forever_folder / "WTF" / "Account"
-        if not wtf_path.exists():
-            return None
-        
-        saved = None
-        for account_path in wtf_path.glob("*"):
-            if account_path.is_dir():
-                saved_vars_path = account_path / "SavedVariables"
-                if saved_vars_path.exists():
-                    lua_file = saved_vars_path / f"{addon_name}.lua"
-                    if lua_file.exists():
-                        saved = lua_file
-                        break
-        
-        if not saved:
+        account_path = select_wow_account(forever_folder, wow_account)
+        saved = account_path / "SavedVariables" / f"{addon_name}.lua"
+        if not saved.is_file():
             return None
         
         # Find inbox (optional, only for SagaLog)
-        inbox = addon_folder / "Core" / "SyncInbox.lua"
+        inbox = addon_folder / "Core" / "SyncInbox.lua" if addon_slug == "sagalog" else None
         
         return saved, toc, inbox
-    except (OSError, ValueError):
+    except OSError:
         return None
 
 
@@ -251,6 +258,7 @@ class Application:
         self.stop, self.wake, self.paused = threading.Event(), threading.Event(), threading.Event()
         self.worker: threading.Thread | None = None
         self.window: tk.Toplevel | None = None
+        self.needs_pairing = False
         root.iconbitmap(default=str(_get_window_icon_path()))
         
         self.config_path = directory / "config.json"
@@ -332,7 +340,7 @@ class Application:
                                fg=TEXT_PRIMARY, bg=BG_PRIMARY, font=("Arial", 10))
         status_label.pack(anchor="w", pady=(0, 12))
         
-        if self.config:
+        if self.config and not getattr(self, "needs_pairing", False):
             # Support both old and new config formats
             if "addons" in self.config:
                 addon_configs = self.config["addons"]
@@ -430,6 +438,30 @@ class Application:
                                           filedialog.askdirectory(parent=window, title=t("msg_select_forever_folder"))
                                       ))
                 browse_btn.pack(side="right")
+
+        account_label = tk.Label(panel, text=t("label_select_account"), fg=ACCENT_GOLD,
+                                 bg=BG_PRIMARY, font=("Arial", 9, "bold"))
+        account_label.pack(anchor="w", pady=(4, 4))
+        account_var = tk.StringVar(value="")
+        account_dropdown = ttk.Combobox(panel, textvariable=account_var, state="readonly")
+        account_dropdown.pack(fill="x", pady=(0, 8))
+
+        def update_accounts(*_args):
+            account_var.set("")
+            account_dropdown["values"] = ()
+            folder = fields["folder"].get().strip()
+            if not folder:
+                return
+            try:
+                accounts = list_wow_accounts(Path(folder))
+            except OSError as error:
+                LOGGER.debug("Could not list WoW accounts: %s", error)
+                return
+            account_dropdown["values"] = accounts
+            if len(accounts) == 1:
+                account_var.set(accounts[0])
+
+        fields["folder"].trace_add("write", update_accounts)
         
         # Addons section - dynamically fetched from API
         addons_label = tk.Label(panel, text=t("label_select_addons"), fg=ACCENT_GOLD, bg=BG_PRIMARY,
@@ -480,7 +512,9 @@ class Application:
                 return
             
             try:
-                result = find_addon_files(Path(folder), addon_slug)
+                if not account_var.get():
+                    raise SyncError(t("err_select_account"))
+                result = find_addon_files(Path(folder), addon_slug, account_var.get())
                 if not result:
                     messagebox.showwarning(t("app_title"), 
                                           t("err_folder_validation", f"Addon '{addon_slug}' nicht in diesem Ordner gefunden"), 
@@ -544,6 +578,9 @@ class Application:
                 
                 if not values["folder"]:
                     raise SyncError(t("err_select_folder"))
+                if not account_var.get():
+                    raise SyncError(t("err_select_account"))
+                select_wow_account(Path(values["folder"]), account_var.get())
                 
                 # Get selected addons
                 selected_addons = [slug for slug, var in addon_vars.items() if var.get()]
@@ -554,7 +591,7 @@ class Application:
                 addon_configs = {}
                 primary_addon = None
                 for addon_slug in selected_addons:
-                    addon_files = find_addon_files(Path(values["folder"]), addon_slug)
+                    addon_files = find_addon_files(Path(values["folder"]), addon_slug, account_var.get())
                     if not addon_files:
                         raise SyncError(t("err_folder_validation", f"Addon '{addon_slug}' nicht gefunden"))
                     
@@ -583,15 +620,18 @@ class Application:
                 Api(api_base, connection, token)
                 config = dict(api=api_base, connection=connection, account=account_id,
                               device=response["device"]["id"],
+                              storage_device=response["device"]["id"],
                               token=base64.b64encode(protect(token.encode("ascii"))).decode("ascii"),
                               language=lang_var.get(),
+                              wow_account=account_var.get(),
                               selected_addons=selected_addons,
                               addons=addon_configs)
-                atomic_write(self.config_path, json.dumps(config, ensure_ascii=True, indent=2))
-                self.config = config
+                if not isinstance(config["device"], str) or not GUID.fullmatch(config["device"]):
+                    raise SyncError("Invalid device ID returned by pairing")
+                self.save_pairing(config)
                 window.destroy()
                 self.show()
-                self.start()
+                self.start_after_pair()
             except (ValueError, KeyError, TypeError, OSError) as error:
                 LOGGER.error("Pairing failed: %s", error)
                 messagebox.showerror(t("app_title"), str(error), parent=window)
@@ -602,19 +642,46 @@ class Application:
                             activebackground="#e9cf92", activeforeground="#171710")
         pair_btn.pack(anchor="w", pady=(12, 0))
 
+    def save_pairing(self, config: dict) -> None:
+        if self.needs_pairing and self.config_path.exists():
+            backup = self.directory / f"config.revoked-{uuid.uuid4()}.json"
+            with backup.open("xb") as stream:
+                stream.write(self.config_path.read_bytes())
+                stream.flush()
+                os.fsync(stream.fileno())
+            LOGGER.info("Preserved previous configuration at %s", backup)
+        atomic_write(self.config_path, json.dumps(config, ensure_ascii=True, indent=2))
+        self.config = config
+        self.needs_pairing = False
+
     def start(self) -> None:
         if self.worker and self.worker.is_alive():
+            return
+        if self.stop.is_set():
             return
         self.worker = threading.Thread(target=self.run, name="RHWoWSync", daemon=False)
         self.worker.start()
 
+    def start_after_pair(self) -> None:
+        if self.stop.is_set():
+            return
+        if self.worker and self.worker.is_alive():
+            self.root.after(100, self.start_after_pair)
+        else:
+            self.start()
+
     def run(self) -> None:
         store = None
+        revoked = False
         try:
             LOGGER.info("Companion starting...")
             config = self.config
             if config is None:
                 raise SyncError(t("err_missing_config"))
+
+            token = protect(base64.b64decode(config["token"], validate=True), decrypt=True).decode("ascii")
+            api = Api(config["api"], config["connection"], token)
+            probe_device(api)
             
             # Support both old format (saved/toc at top level) and new format (addons dict)
             if "addons" in config:
@@ -646,6 +713,14 @@ class Application:
             
             if not forever_folder:
                 raise SyncError("Could not find _forever_ folder")
+
+            account_path = saved_path.parent.parent
+            if (saved_path.parent.name.lower() != "savedvariables"
+                    or account_path.parent != (forever_folder / "WTF" / "Account").resolve()):
+                raise SyncError("Configured SavedVariables are not in a WoW account folder")
+            wow_account = account_path.name
+            if config.get("wow_account", wow_account) != wow_account:
+                raise SyncError("Configured WoW account does not match the SavedVariables path")
             
             LOGGER.info(f"Found _forever_ folder: {forever_folder}")
             
@@ -658,7 +733,7 @@ class Application:
             
             # Validate all selected addons
             try:
-                addon_files = validate_addon_folder(forever_folder, selected_addons)
+                addon_files = validate_addon_folder(forever_folder, selected_addons, wow_account)
             except Exception as e:
                 LOGGER.error(f"Validation failed: {e}", exc_info=True)
                 raise
@@ -682,13 +757,10 @@ class Application:
                         # Update config with the new inbox path
                         addon_configs.setdefault("sagalog", {})["inbox"] = str(inbox)
             
-            token = protect(base64.b64decode(config["token"], validate=True), decrypt=True).decode("ascii")
-            LOGGER.info("Token decoded successfully")
-            api = Api(config["api"], config["connection"], token)
-            LOGGER.info("API client created")
             binding = {key: config[key] for key in ("api", "connection", "account", "device") if key in config}
             LOGGER.info(f"Binding: {binding}")
-            store = Store(self.directory / "queue.sqlite3", binding)
+            data_directory = storage_directory(self.directory, config)
+            store = Store(data_directory / "queue.sqlite3", binding)
             LOGGER.info("Store created")
             
             # Setup engines for each addon
@@ -700,7 +772,7 @@ class Application:
             orchestrator = None
             if "xpgoldtracker" in selected_addons:
                 from ..core.synchronization.multi_addon import MultiAddonSyncOrchestrator
-                orchestrator = MultiAddonSyncOrchestrator(api, self.directory)
+                orchestrator = MultiAddonSyncOrchestrator(api, data_directory)
             
             # Indicate that sync is ready
             self.events.put(("status", (t("status_waiting"), "#b7a060")))
@@ -708,12 +780,16 @@ class Application:
             # Main sync loop
             next_sync = 0.0
             next_web = 0.0
+            next_probe = time.monotonic() + 30
             signature = None
             current = None
             
             while not self.stop.is_set():
                 if not self.paused.is_set():
                     current_time = time.monotonic()
+                    if current_time >= next_probe:
+                        probe_device(api)
+                        next_probe = time.monotonic() + 30
                     
                     # Sync SagaLog
                     if "sagalog" in engines:
@@ -728,6 +804,12 @@ class Application:
                                 signature, next_web = current, current_time + 30
                                 color = "#e0a020" if store.state["pending"] else "#30b060"
                                 self.events.put(("status", (message, color)))
+                        except ApiError as error:
+                            if device_revoked(error):
+                                raise
+                            LOGGER.error("SagaLog sync error: %s", error)
+                            self.events.put(("status", (str(error), "#d04040")))
+                            next_web = current_time + 30
                         except (ValueError, KeyError, TypeError, OSError, sqlite3.Error) as error:
                             LOGGER.error("SagaLog sync error: %s", error)
                             self.events.put(("status", (str(error), "#d04040")))
@@ -739,7 +821,8 @@ class Application:
                         try:
                             account_id = config.get("account")
                             language = config.get("language", "en")
-                            result = orchestrator.sync(config["connection"], forever_folder, account_id, language)
+                            result = orchestrator.sync(config["connection"], forever_folder, account_id, language,
+                                                       wow_account=wow_account)
                             uploaded = result.get("uploaded", 0)
                             failed = result.get("failed", 0)
                             errors = result.get("errors", [])
@@ -759,6 +842,12 @@ class Application:
                             
                             self.events.put(("status", (message, color)))
                             next_sync = current_time + 30
+                        except ApiError as error:
+                            if device_revoked(error):
+                                raise
+                            LOGGER.error("XPGoldTracker sync error: %s", error)
+                            self.events.put(("status", (str(error), "#d04040")))
+                            next_sync = current_time + 30
                         except Exception as error:
                             LOGGER.error("XPGoldTracker sync error: %s", error)
                             self.events.put(("status", (str(error), "#d04040")))
@@ -773,18 +862,34 @@ class Application:
                     self.wake.clear()
                 else:
                     self.stop.wait(2)
+        except ApiError as error:
+            if device_revoked(error):
+                revoked = True
+                LOGGER.warning("Device revoked; a new pairing is required")
+            else:
+                LOGGER.error("Companion could not start: %s", error, exc_info=True)
+                self.events.put(("status", (str(error), "#d04040")))
         except Exception as error:
             LOGGER.error("Companion could not start: %s", error, exc_info=True)
             self.events.put(("status", (str(error), "#d04040")))
         finally:
             if store:
                 store.close()
+            if revoked:
+                self.events.put(("device-revoked", None))
             self.events.put(("worker-stopped", None))
 
     def pump(self) -> None:
         while not self.events.empty():
             action, payload = self.events.get_nowait()
             if action == "show":
+                self.show()
+            elif action == "device-revoked":
+                self.needs_pairing = True
+                self.status.set(t("status_device_revoked"))
+                if self.window and self.window.winfo_exists():
+                    self.window.destroy()
+                self.window = None
                 self.show()
             elif action == "pause":
                 if self.paused.is_set():

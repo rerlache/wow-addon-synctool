@@ -96,3 +96,17 @@ class XPGoldTrackerTest(unittest.TestCase):
     def test_missing_saved_variables(self):
         with self.assertRaises(FileNotFoundError):
             self.adapter.extract_characters(self.forever)
+
+    def test_extracts_only_selected_account(self):
+        self.write('''XPGoldTrackerDB = { schemaVersion = 1, chars = {
+            ["Player-1-1"] = { schemaVersion = 10, guid = "Player-1-1",
+                character = { guid = "Player-1-1", name = "Hero" },
+                totals = {}, session = {} }
+        } }''')
+        other = self.forever / "WTF" / "Account" / "other" / "SavedVariables"
+        other.mkdir(parents=True)
+        (other / "XPGoldTracker.lua").write_text("invalid", encoding="utf-8")
+        snapshots = self.adapter.extract_characters(self.forever, wow_account="test")
+        self.assertEqual([item["character"]["guid"] for item in snapshots], ["Player-1-1"])
+        with self.assertRaises(LuaDataError):
+            self.adapter.extract_characters(self.forever)

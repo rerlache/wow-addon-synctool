@@ -75,7 +75,8 @@ class MultiAddonSyncOrchestrator:
 
         return result
 
-    def sync(self, connection_id: str, forever_folder: Path, account_id: str = None, language: str = "en") -> Dict[str, Any]:
+    def sync(self, connection_id: str, forever_folder: Path, account_id: str = None, language: str = "en",
+             wow_account: str | None = None) -> Dict[str, Any]:
         """
         Synchronize all supported addons.
         
@@ -137,7 +138,8 @@ class MultiAddonSyncOrchestrator:
                     connection_id, 
                     forever_folder,
                     account_id,
-                    language
+                    language,
+                    wow_account
                 )
                 
                 result["addons"][addon_id] = addon_result
@@ -160,7 +162,8 @@ class MultiAddonSyncOrchestrator:
         LOGGER.info(f"[SYNC] Multi-addon sync completed: {result['uploaded']} uploaded, {result['failed']} failed")
         return result
 
-    def _sync_addon(self, addon_id: str, connection_id: str, forever_folder: Path, account_id: str = None, language: str = "en") -> Dict[str, Any]:
+    def _sync_addon(self, addon_id: str, connection_id: str, forever_folder: Path, account_id: str = None,
+                    language: str = "en", wow_account: str | None = None) -> Dict[str, Any]:
         """
         Synchronize a single addon.
         
@@ -185,9 +188,15 @@ class MultiAddonSyncOrchestrator:
         addon_info = self.catalog.get_supported_addon(addon_id)
         addon_name = addon_info.get("name") if addon_info else None
 
+        if addon_id == "sagalog":
+            LOGGER.info("[SYNC] SagaLog sync handled by legacy engine")
+            return {"addon": addon_id, "uploaded": 0, "failed": 0, "not_synced": []}
+        if addon_id != "xpgoldtracker":
+            raise ValueError(f"No sync engine for addon: {addon_id}")
+
         # Extract characters for this addon
         # Phase 2: Pass language for locale mapping in snapshot extraction
-        characters = adapter.extract_characters(forever_folder, addon_name, language)
+        characters = adapter.extract_characters(forever_folder, addon_name, language, wow_account=wow_account)
         if not characters:
             LOGGER.warning(f"[SYNC] No characters found for addon: {addon_id}")
             return {
@@ -198,21 +207,7 @@ class MultiAddonSyncOrchestrator:
             }
 
         # Call addon-specific sync engine
-        if addon_id == "xpgoldtracker":
-            result = self.xp_engine.sync(connection_id, characters, account_id, language)
-            return result
-        elif addon_id == "sagalog":
-            # SagaLog uses existing engine
-            # TODO: Integrate with existing SagaLog sync
-            LOGGER.info("[SYNC] SagaLog sync handled by legacy engine")
-            return {
-                "addon": addon_id,
-                "uploaded": 0,
-                "failed": 0,
-                "not_synced": [],
-            }
-        else:
-            raise ValueError(f"No sync engine for addon: {addon_id}")
+        return self.xp_engine.sync(connection_id, characters, account_id, language)
 
     def get_addon_status(self, addon_id: str) -> Dict[str, Any]:
         """
