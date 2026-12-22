@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
-from ..sagalog.reader import LuaDataError, read_assignment
+from ..sagalog.reader import LuaDataError, read_assignment, read_optional_assignment
 
 LOGGER = logging.getLogger("RHWoWSync")
 
@@ -60,9 +60,11 @@ def read_xp_saved(path: Path) -> dict:
     return data
 
 
-def read_character_saved(path: Path) -> dict:
+def read_character_saved(path: Path) -> dict | None:
     """Read the current per-character XPGoldDB without executing Lua."""
-    data = read_assignment(path, b"XPGoldDB")
+    data = read_optional_assignment(path, b"XPGoldDB")
+    if data is None:
+        return None
     version = data.get("schemaVersion")
     if type(version) is not int or not 1 <= version <= REQUIRED_SCHEMA_VERSION:
         raise LuaDataError("Unsupported XPGoldTracker character schema")

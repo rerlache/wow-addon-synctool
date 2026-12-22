@@ -36,6 +36,13 @@ class XPGoldTrackerTest(unittest.TestCase):
     def write(self, data):
         self.file.write_text(data, encoding="utf-8")
 
+    def write_character(self, name, data):
+        saved = self.forever / "WTF" / "Account" / "test" / "Realm" / name / "SavedVariables"
+        saved.mkdir(parents=True, exist_ok=True)
+        path = saved / "XPGoldTracker.lua"
+        path.write_text(data, encoding="utf-8")
+        return path
+
     def test_extracts_each_guid_keyed_character(self):
         self.write("""XPGoldTrackerDB = {
             schemaVersion = 1,
@@ -95,6 +102,69 @@ class XPGoldTrackerTest(unittest.TestCase):
         self.assertEqual(snapshots[0]["totals"]["xp"], 100)
         self.assertEqual(Path(snapshots[0]["_lua_file"]).resolve(), path.resolve())
 
+    def test_uninitialized_character_source_is_skipped(self):
+        path = self.write_character("Uninitialized", "\ufeff --[=[ uninitialized\n source ]=]\nXPGoldDB = nil;\n")
+        with self.assertLogs("RHWoWSync", level="INFO") as logs:
+            snapshots = self.adapter.extract_characters(self.forever)
+        self.assertEqual(snapshots, [])
+        self.assertIn(str(path), "\n".join(logs.output))
+        self.assertIn("XPGoldDB is nil", "\n".join(logs.output))
+
+    def test_sync_includes_valid_sources_when_another_character_is_uninitialized(self):
+        self.write("""XPGoldTrackerDB = { schemaVersion = 1, chars = {
+            ["Player-1"] = { schemaVersion = 10,
+                character = { guid = "Player-1", name = "Account" },
+                totals = { xp = 100 }, session = {} }
+        } }""")
+        self.write_character("Uninitialized", "XPGoldDB = nil")
+        self.write_character("Valid", """XPGoldDB = {
+            schemaVersion = 10, character = { guid = "Player-2", name = "Valid" },
+            totals = { xp = 200 }, session = {}
+        }""")
+        orchestrator = MultiAddonSyncOrchestrator.__new__(MultiAddonSyncOrchestrator)
+        orchestrator.catalog = MagicMock()
+        orchestrator.catalog.get_supported_addon.return_value = {"name": "XPGoldTracker"}
+        orchestrator.xp_engine = MagicMock()
+
+        orchestrator._sync_addon("xpgoldtracker", "connection", self.forever, "expected", wow_account="test")
+
+        characters = orchestrator.xp_engine.sync.call_args.args[1]
+        self.assertEqual({item["character"]["guid"] for item in characters}, {"Player-1", "Player-2"})
+        self.assertEqual({item["totals"]["xp"] for item in characters}, {100, 200})
+        self.assertEqual(len(characters), 2)
+
+    def test_invalid_character_sources_are_not_skipped(self):
+        self.write("""XPGoldTrackerDB = { schemaVersion = 1, chars = {
+            ["Player-1"] = { schemaVersion = 10,
+                character = { guid = "Player-1", name = "Account" },
+                totals = {}, session = {} }
+        } }""")
+        orchestrator = MultiAddonSyncOrchestrator.__new__(MultiAddonSyncOrchestrator)
+        orchestrator.catalog = MagicMock()
+        orchestrator.catalog.get_supported_addon.return_value = {"name": "XPGoldTracker"}
+        orchestrator.xp_engine = MagicMock()
+        invalid_sources = (
+            "XPGoldDB = nil\nOther = {}",
+            "Other = nil",
+            "XPGoldDB = nil garbage",
+            "XPGoldDB = nil --[[ unterminated",
+            "--[=[ unterminated\nXPGoldDB = nil",
+            "XPGoldDB = {",
+            "XPGoldDB = false",
+            "XPGoldDB = {}",
+        )
+        for source in invalid_sources:
+            with self.subTest(source=source):
+                self.write_character("Invalid", source)
+                with self.assertRaises(LuaDataError):
+                    orchestrator._sync_addon("xpgoldtracker", "connection", self.forever, wow_account="test")
+                orchestrator.xp_engine.sync.assert_not_called()
+
+    def test_uninitialized_account_database_remains_invalid(self):
+        self.write("XPGoldTrackerDB = nil")
+        with self.assertRaises(LuaDataError):
+            self.adapter.extract_characters(self.forever)
+
     def test_extracts_portal_statistics_without_losing_session_markers(self):
         self.write("""XPGoldTrackerDB = { schemaVersion = 1, chars = {
             ["Player-1"] = { schemaVersion = 10,
@@ -137,8 +207,14 @@ class XPGoldTrackerTest(unittest.TestCase):
         }""",
             encoding="utf-8",
         )
+        self.write_character("Uninitialized", "XPGoldDB = nil")
+        orchestrator = MultiAddonSyncOrchestrator.__new__(MultiAddonSyncOrchestrator)
+        orchestrator.catalog = MagicMock()
+        orchestrator.catalog.get_supported_addon.return_value = {"name": "XPGoldTracker"}
+        orchestrator.xp_engine = MagicMock()
         with self.assertRaisesRegex(LuaDataError, "Duplicate"):
-            self.adapter.extract_characters(self.forever)
+            orchestrator._sync_addon("xpgoldtracker", "connection", self.forever, wow_account="test")
+        orchestrator.xp_engine.sync.assert_not_called()
 
     def test_missing_saved_variables(self):
         with self.assertRaises(FileNotFoundError):

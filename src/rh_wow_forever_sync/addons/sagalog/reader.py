@@ -8,6 +8,7 @@ MAX_BYTES = 16 * 1024 * 1024
 MAX_NUMBER = 1.7976931348623157e308
 NUMBER = re.compile(rb"-?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?")
 NAME = re.compile(rb"[A-Za-z_][A-Za-z_0-9]*")
+LONG_COMMENT = re.compile(rb"--\[(=*)\[")
 
 
 class LuaDataError(ValueError):
@@ -27,8 +28,16 @@ class Reader:
             if self.source[self.pos] in b" \t\r\n":
                 self.pos += 1
             elif self.source.startswith(b"--", self.pos):
-                end = self.source.find(b"\n", self.pos)
-                self.pos = len(self.source) if end < 0 else end + 1
+                block = LONG_COMMENT.match(self.source, self.pos)
+                if block:
+                    closing = b"]" + block.group(1) + b"]"
+                    end = self.source.find(closing, block.end())
+                    if end < 0:
+                        raise LuaDataError("Unterminated Lua block comment")
+                    self.pos = end + len(closing)
+                else:
+                    end = self.source.find(b"\n", self.pos)
+                    self.pos = len(self.source) if end < 0 else end + 1
             else:
                 break
 
@@ -128,18 +137,24 @@ class Reader:
             return {b"true": True, b"false": False, b"nil": None}[name[0]]
         raise LuaDataError(f"Unsupported Lua data at byte {self.pos}")
 
-    def assignment(self, name: bytes) -> dict:
+    def optional_assignment(self, name: bytes) -> dict | None:
         self.require(name)
         self.require(b"=")
         result = self.value()
         self.take(b";")
         self.space()
-        if self.pos != len(self.source) or not isinstance(result, dict):
+        if self.pos != len(self.source) or (result is not None and not isinstance(result, dict)):
+            raise LuaDataError("Expected exactly one data-table assignment")
+        return result
+
+    def assignment(self, name: bytes) -> dict:
+        result = self.optional_assignment(name)
+        if result is None:
             raise LuaDataError("Expected exactly one data-table assignment")
         return result
 
 
-def read_assignment(path: Path, name: bytes) -> dict:
+def _read_source(path: Path) -> bytes:
     before = path.stat()
     if before.st_size > MAX_BYTES:
         raise LuaDataError("SavedVariables exceeds 16 MiB")
@@ -148,7 +163,15 @@ def read_assignment(path: Path, name: bytes) -> dict:
     after = path.stat()
     if (before.st_ino, before.st_mtime_ns, before.st_size) != (after.st_ino, after.st_mtime_ns, after.st_size):
         raise LuaDataError("WoW is writing SavedVariables; retrying later")
-    return Reader(source).assignment(name)
+    return source
+
+
+def read_assignment(path: Path, name: bytes) -> dict:
+    return Reader(_read_source(path)).assignment(name)
+
+
+def read_optional_assignment(path: Path, name: bytes) -> dict | None:
+    return Reader(_read_source(path)).optional_assignment(name)
 
 
 def read_saved(path: Path) -> dict:

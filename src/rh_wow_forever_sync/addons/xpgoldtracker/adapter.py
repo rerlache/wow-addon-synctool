@@ -139,6 +139,9 @@ class XPGoldTrackerAdapter(AddonAdapter):
             sources.extend((lua_file, guid, character) for guid, character in data["chars"].items())
         for lua_file in validation["character_files"]:
             character = read_character_saved(lua_file)
+            if character is None:
+                LOGGER.info("[XP] Skipping uninitialized per-character file %s: XPGoldDB is nil", lua_file)
+                continue
             sources.append((lua_file, character["character"].get("guid"), character))
 
         for lua_file, guid, character in sources:

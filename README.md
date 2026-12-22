@@ -26,6 +26,10 @@ upload are not yet compatible with the current per-character format and API;
 do not rely on XPGoldTracker portal sync. RHToolsCore metadata is read-only and
 has no portal synchronization.
 
+An uninitialized per-character `XPGoldDB = nil` file is skipped without
+discarding valid account-wide data; its file path and the reason are logged.
+Malformed sources and duplicate character GUIDs still stop XPGoldTracker sync.
+
 HTTPS requests use the operating system's trusted certificate authorities,
 including on Windows. The bundled Requests CA store is also retained.
 Only trust certificates and TLS-inspection software approved for your network.
