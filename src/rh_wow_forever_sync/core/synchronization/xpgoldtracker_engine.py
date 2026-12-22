@@ -11,6 +11,8 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Optional, List, Dict, Any
 
+from ..api.http import system_trust_session
+
 LOGGER = logging.getLogger("RHWoWSync")
 
 
@@ -338,10 +340,10 @@ class XPGoldTrackerSyncEngine:
             headers = {"Authorization": f"Bearer {self.api_client.token}"}
             
             LOGGER.info(f"[XP] POST {url}, sending {len(char_list)} characters")
-            response = requests.post(url, json={"characters": char_list}, headers=headers, timeout=20)
-            response.raise_for_status()
-            
-            resp_data = response.json()
+            with system_trust_session() as session:
+                response = session.post(url, json={"characters": char_list}, headers=headers, timeout=20)
+                response.raise_for_status()
+                resp_data = response.json()
             LOGGER.info(f"[XP] Character registration response: {resp_data}")
             
             # Phase 1d: Extract UUID mapping from response
@@ -492,10 +494,10 @@ class XPGoldTrackerSyncEngine:
             headers = {"Authorization": f"Bearer {self.api_client.token}"}
             
             LOGGER.info(f"[XP] POST {url}, uploading {len(snapshots_to_upload)} snapshots")
-            response = requests.post(url, json={"snapshots": snapshots_to_upload}, headers=headers, timeout=20)
-            response.raise_for_status()
-            
-            resp_data = response.json()
+            with system_trust_session() as session:
+                response = session.post(url, json={"snapshots": snapshots_to_upload}, headers=headers, timeout=20)
+                response.raise_for_status()
+                resp_data = response.json()
             LOGGER.info(f"[XP] Upload response: {resp_data}")
 
             # Phase 1h: Mark snapshots as uploaded

@@ -24,6 +24,10 @@ upload are not yet compatible with the current per-character format and API;
 do not rely on XPGoldTracker portal sync. RHToolsCore metadata is read-only and
 has no portal synchronization.
 
+HTTPS requests use the operating system's trusted certificate authorities,
+including on Windows. The bundled Requests CA store is also retained.
+Only trust certificates and TLS-inspection software approved for your network.
+
 XPGoldTracker diagnostics in `%LOCALAPPDATA%\RHWoWSync\sync.log` identify the
 catalog and SavedVariables stages, the number of sources and snapshots, and
 account-filter counts. A catalog failure occurs before addon data is read;

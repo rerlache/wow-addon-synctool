@@ -2,9 +2,10 @@
 """Addon catalog management - fetch and validate available addons from backend."""
 
 import logging
-import requests
 from typing import Dict, List, Optional
 from pathlib import Path
+
+from .http import system_trust_session
 
 LOGGER = logging.getLogger("RHWoWSync")
 
@@ -40,10 +41,10 @@ class AddonCatalog:
             base_url = self.api_client.base.rstrip('/')
             url = f"{base_url}/addons"
             
-            response = requests.get(url, timeout=20)
-            response.raise_for_status()
-            
-            self._catalog = response.json() or {}
+            with system_trust_session() as session:
+                response = session.get(url, timeout=20)
+                response.raise_for_status()
+                self._catalog = response.json() or {}
             LOGGER.info(f"Fetched addon catalog with {len(self._catalog.get('addons', []))} entries")
             return self._catalog
         except Exception as e:

@@ -1,3 +1,5 @@
+import json
+import ssl
 import sys
 import tempfile
 import unittest
@@ -12,6 +14,7 @@ from rh_wow_forever_sync.addons.sagalog.reader import LuaDataError
 from rh_wow_forever_sync.addons.xpgoldtracker.adapter import XPGoldTrackerAdapter
 from rh_wow_forever_sync.core.synchronization.multi_addon import MultiAddonSyncOrchestrator
 from rh_wow_forever_sync.core.synchronization.xpgoldtracker_engine import XPGoldTrackerSyncEngine
+from rh_wow_forever_sync.core.api.http import system_trust_session
 
 
 class XPGoldTrackerTest(unittest.TestCase):
@@ -120,9 +123,10 @@ class XPGoldTrackerTest(unittest.TestCase):
         api = MagicMock(base="https://example.test", token="secret-token")
         with patch("rh_wow_forever_sync.core.synchronization.multi_addon.XPGoldTrackerOutbox"):
             orchestrator = MultiAddonSyncOrchestrator(api, Path(self.temp.name))
-        with (patch("rh_wow_forever_sync.core.api.catalog.requests.get",
-                    side_effect=requests.exceptions.SSLError("certificate verification failed")),
+        with (patch("rh_wow_forever_sync.core.api.catalog.system_trust_session") as session,
               self.assertLogs("RHWoWSync", level="INFO") as logs):
+            session.return_value.__enter__.return_value.get.side_effect = requests.exceptions.SSLError(
+                "certificate verification failed")
             result = orchestrator.sync("connection", self.forever)
         output = "\n".join(logs.output)
         self.assertTrue(result["errors"])
@@ -154,3 +158,42 @@ class XPGoldTrackerTest(unittest.TestCase):
         self.assertTrue(result["errors"])
         self.assertIn("accepted=0 missing_account_id=1 mismatched_account_id=1", output)
         self.assertNotIn("PrivateName", output)
+
+    def test_https_session_uses_verified_system_context_for_direct_and_proxy(self):
+        with system_trust_session() as session:
+            adapter = session.get_adapter("https://example.test")
+            request = requests.Request("GET", "https://example.test").prepare()
+            direct = adapter.get_connection_with_tls_context(request, True)
+            proxy = adapter.get_connection_with_tls_context(
+                request, True, proxies={"https": "http://proxy.test:8080"})
+            for connection in (direct, proxy):
+                context = connection.conn_kw["ssl_context"]
+                self.assertIs(context, adapter.ssl_context)
+                self.assertTrue(context.check_hostname)
+                self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
+
+    def test_character_registration_and_upload_use_system_trust_session(self):
+        api = MagicMock(base="https://example.test", token="token")
+        outbox = MagicMock()
+        outbox.cleanup_old_records.return_value = 0
+        snapshot = {"schemaVersion": 10, "capturedAt": 1, "locale": "enUS", "totals": {}, "session": {}}
+        outbox.get_pending_snapshots.return_value = [{
+            "id": "record", "request_id": "request", "character_guid": "Player-1",
+            "character_name": "Hero", "character_uuid": "char-id", "snapshot_json": json.dumps(snapshot),
+        }]
+        registration, upload = MagicMock(), MagicMock()
+        registration.json.return_value = {"characters": [{"guid": "Player-1", "characterId": "char-id"}]}
+        upload.json.return_value = {}
+        engine = XPGoldTrackerSyncEngine(api, outbox)
+        with patch("rh_wow_forever_sync.core.synchronization.xpgoldtracker_engine.system_trust_session") as factory:
+            session = factory.return_value.__enter__.return_value
+            session.post.side_effect = [registration, upload]
+            result = engine.sync("connection", [{"character": {"guid": "Player-1", "name": "Hero"}}])
+        self.assertEqual(result["uploaded"], 1)
+        self.assertEqual(factory.call_count, 2)
+        self.assertEqual(
+            [call.args[0] for call in session.post.call_args_list],
+            ["https://example.test/xpgoldtracker/connection/v1/characters",
+             "https://example.test/xpgoldtracker/connection/v1/snapshots"])
+        self.assertTrue(all(call.kwargs["headers"] == {"Authorization": "Bearer token"}
+                            for call in session.post.call_args_list))
