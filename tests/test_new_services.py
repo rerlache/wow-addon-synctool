@@ -177,37 +177,46 @@ def test_install_button_is_disabled_without_checksum():
 
 
 def test_settings_install_buttons_follow_update_availability():
-    from rh_wow_forever_sync.ui import tray
-
-    root = tray.tk.Tk()
-    root.withdraw()
-    app = tray.Application.__new__(tray.Application)
-    app.root = root
-    app.settings = settings.load_settings(None)
-    app.update_status = "Not checked"
-    app.update_busy = False
-    app.latest_release = None
-    app.install_update = Mock()
-    toplevel = tray.tk.Toplevel
-
-    def hidden_window(parent):
-        window = toplevel(parent)
-        window.withdraw()
-        return window
-
-    try:
-        with patch.object(tray.tk, "Toplevel", side_effect=hidden_window):
-            app.show_settings()
-        assert len(app._update_controls) == 2
-        assert all(str(button["state"]) == "disabled" for _, button in app._update_controls)
-        entry, _ = release("v1.2.0")
-        app.latest_release = updater.select_release([entry], "1.0.0", False)
-        app._refresh_update_controls()
-        assert all(str(button["state"]) == "normal" for _, button in app._update_controls)
-        app._update_controls[0][1].invoke()
-        app.install_update.assert_called_once()
-    finally:
-        root.destroy()
+    script = """
+import sys
+from pathlib import Path
+from unittest.mock import Mock, patch
+sys.path.insert(0, str(Path.cwd() / "src"))
+from rh_wow_forever_sync.core import settings, updater
+from rh_wow_forever_sync.ui import tray
+root = tray.tk.Tk()
+root.withdraw()
+app = tray.Application.__new__(tray.Application)
+app.root, app.config = root, None
+app.settings = settings.load_settings(None)
+app.update_status, app.update_busy, app.latest_release = "Not checked", False, None
+app.install_update = Mock()
+toplevel = tray.tk.Toplevel
+def hidden_window(parent):
+    window = toplevel(parent)
+    window.withdraw()
+    return window
+try:
+    with patch.object(tray.tk, "Toplevel", side_effect=hidden_window):
+        app.show_settings()
+    assert len(app._update_controls) == 2
+    assert all(str(button["state"]) == "disabled" for _, button in app._update_controls)
+    asset = updater.Asset("test", "https://github.com/test", 1)
+    app.latest_release = updater.Release("v1.2.0", "", False, asset, asset)
+    app._refresh_update_controls()
+    assert all(str(button["state"]) == "normal" for _, button in app._update_controls)
+    app._update_controls[0][1].invoke()
+    app.install_update.assert_called_once()
+finally:
+    root.destroy()
+"""
+    subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=Path(__file__).resolve().parents[1],
+        check=True,
+        timeout=30,
+        capture_output=True,
+    )
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows updater")
