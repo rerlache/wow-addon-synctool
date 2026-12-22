@@ -763,17 +763,56 @@ class Application:
         window.iconbitmap(str(_get_window_icon_path()))
         window.configure(bg=BG_PRIMARY)
 
-        notebook = ttk.Notebook(window)
-        notebook.pack(fill="both", expand=True, padx=12, pady=12)
+        header = tk.Frame(window, bg=BG_PRIMARY)
+        header.pack(fill="x", padx=20, pady=(16, 10))
+        tk.Label(header, text="Settings", fg=TEXT_PRIMARY, bg=BG_PRIMARY,
+                 font=("Arial", 16, "bold")).pack(side="left")
+
+        tabbar = tk.Frame(window, bg=BG_SECONDARY, highlightthickness=1,
+                          highlightbackground=BORDER_COLOR)
+        tabbar.pack(fill="x", padx=20, pady=(0, 10))
+
+        content = tk.Frame(window, bg=BG_PRIMARY)
+        content.pack(fill="both", expand=True, padx=20, pady=(0, 8))
         pages = {}
+        tab_buttons = {}
         for name in ("General", "Updates", "Logging", "Game Launcher", "About"):
-            frame = tk.Frame(notebook, bg=BG_PRIMARY)
+            frame = tk.Frame(content, bg=BG_PRIMARY)
             pages[name] = frame
-            notebook.add(frame, text=name)
+
+        def show_settings_page(name: str) -> None:
+            for page in pages.values():
+                page.pack_forget()
+            pages[name].pack(fill="both", expand=True)
+            for tab_name, button in tab_buttons.items():
+                if tab_name == name:
+                    button.configure(bg=ACCENT_GOLD, fg="#171710",
+                                     activebackground="#e8cd94", activeforeground="#171710")
+                else:
+                    button.configure(bg=BG_SECONDARY, fg=TEXT_SECONDARY,
+                                     activebackground=BORDER_COLOR, activeforeground=TEXT_PRIMARY)
+
+        for name in ("General", "Updates", "Logging", "Game Launcher", "About"):
+            button = tk.Button(tabbar, text=name,
+                               command=lambda selected=name: show_settings_page(selected),
+                               bg=BG_SECONDARY, fg=TEXT_SECONDARY, relief="flat",
+                               borderwidth=0, padx=14, pady=9, cursor="hand2",
+                               font=("Arial", 9, "bold"))
+            button.pack(side="left", padx=(4, 0), pady=4)
+            tab_buttons[name] = button
+
+        def add_page_heading(page: tk.Frame, title: str, description: str) -> None:
+            tk.Label(page, text=title, fg=ACCENT_GOLD, bg=BG_PRIMARY,
+                     font=("Arial", 11, "bold")).pack(anchor="w", pady=(4, 2))
+            tk.Label(page, text=description, fg=TEXT_SECONDARY, bg=BG_PRIMARY,
+                     wraplength=760, justify="left").pack(anchor="w", pady=(0, 12))
+
+        show_settings_page("General")
 
         values = {section: dict(options) for section, options in self.settings.items()}
 
         general = pages["General"]
+        add_page_heading(general, "General", "Configure startup behavior and tray notifications.")
         general_start = tk.BooleanVar(value=values["general"]["start_minimized"])
         general_tray = tk.BooleanVar(value=values["general"]["minimize_to_tray"])
         general_auto = tk.BooleanVar(value=values["general"]["start_with_windows"])
@@ -789,6 +828,7 @@ class Application:
                            activeforeground=ACCENT_GOLD).pack(anchor="w", padx=16, pady=8)
 
         updates = pages["Updates"]
+        add_page_heading(updates, "Updates", "Choose update channels and automatic update behavior.")
         update_auto = tk.BooleanVar(value=values["updates"]["auto_check"])
         update_beta = tk.BooleanVar(value=values["updates"]["beta_access"])
         update_download = tk.BooleanVar(value=values["updates"]["auto_download"])
@@ -815,6 +855,7 @@ class Application:
                   bg=ACCENT_GOLD, fg="#171710", relief="flat", padx=10, pady=6).pack(anchor="w", padx=16, pady=8)
 
         logging_page = pages["Logging"]
+        add_page_heading(logging_page, "Logging", "Control log retention, diagnostic export and synchronization detail.")
         log_enabled = tk.BooleanVar(value=values["logging"]["enabled"])
         log_rotation = tk.BooleanVar(value=values["logging"]["rotation_enabled"])
         log_detailed = tk.BooleanVar(value=values["logging"]["detailed_sync_logging"])
@@ -873,6 +914,7 @@ class Application:
                       relief="flat", padx=10, pady=6).pack(anchor="w", padx=16, pady=4)
 
         game_page = pages["Game Launcher"]
+        add_page_heading(game_page, "Game Launcher", "Detect and launch WoW: Forever directly or through Battle.net.")
         game_auto = tk.BooleanVar(value=values["game_launcher"]["auto_launch"])
         game_duplicate = tk.BooleanVar(value=values["game_launcher"]["prevent_duplicates"])
         game_minimize = tk.BooleanVar(value=values["game_launcher"]["minimize_after_launch"])
@@ -933,6 +975,7 @@ class Application:
                   bg=BORDER_COLOR, fg=TEXT_PRIMARY, relief="flat", padx=10, pady=6).pack(anchor="w", padx=16, pady=8)
 
         about = pages["About"]
+        add_page_heading(about, "About", "Application version and update information.")
         about_status = tk.StringVar(value=self.update_status)
         tk.Label(about, text="RH - WoW Forever Tools Sync", fg=ACCENT_GOLD, bg=BG_PRIMARY,
                  font=("Arial", 14, "bold")).pack(anchor="w", padx=16, pady=(16, 6))
@@ -993,7 +1036,7 @@ class Application:
             window.destroy()
 
         footer = tk.Frame(window, bg=BG_PRIMARY)
-        footer.pack(fill="x", padx=12, pady=(0, 12))
+        footer.pack(fill="x", padx=20, pady=(0, 12))
         tk.Button(footer, text="Save", command=save, bg=ACCENT_GOLD, fg="#171710",
                   relief="flat", padx=16, pady=8).pack(side="right")
         tk.Button(footer, text="Close", command=window.destroy, bg=BORDER_COLOR, fg=TEXT_PRIMARY,
