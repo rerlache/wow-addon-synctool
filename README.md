@@ -17,7 +17,18 @@ Part of the **RH - WoW Forever Tools** suite of World of Warcraft addons crafted
 - 🪟 **System Tray**: Lightweight Windows system tray application
 - 🧩 **Modular**: Addon-agnostic design supporting multiple addons with web-sync
 
-The XPGoldTracker reader supports its account-wide GUID-keyed SavedVariables. The current tray pairing and sync workflow still uses SagaLog only; selecting or uploading XPGoldTracker is not yet integrated.
+RHToolsCore is optional: SagaLog and XPGoldTracker data can be read without it.
+The XPGoldTracker reader supports both the legacy account-wide `XPGoldTrackerDB`
+and current per-character `XPGoldDB` SavedVariables. The tray setup and portal
+upload are not yet compatible with the current per-character format and API;
+do not rely on XPGoldTracker portal sync. RHToolsCore metadata is read-only and
+has no portal synchronization.
+
+SagaLog imports are staged in its addon inbox, not written to SavedVariables.
+The client must be closed before the inbox is changed; each change preserves a
+backup next to the inbox. Start WoW afterward to load the staged changes, then
+save them by logging out or reloading. Process enumeration fails closed, but
+cannot prevent WoW from being started during the small interval after the check.
 
 ## Quick Start
 

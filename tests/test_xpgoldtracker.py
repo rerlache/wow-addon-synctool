@@ -41,7 +41,7 @@ class XPGoldTrackerTest(unittest.TestCase):
         characters = self.adapter.extract_characters(self.forever)
         self.assertEqual({c["character"]["guid"] for c in characters}, {"Player-1-1", "Player-1-2"})
         self.assertEqual({c["totals"]["xp"] for c in characters}, {100, 200})
-        self.assertTrue(all(c["_lua_file"] == str(self.file) for c in characters))
+        self.assertTrue(all(Path(c["_lua_file"]).resolve() == self.file.resolve() for c in characters))
 
     def test_rejects_mismatched_character_identity(self):
         self.write('''XPGoldTrackerDB = { schemaVersion = 1, chars = {
@@ -62,4 +62,37 @@ class XPGoldTrackerTest(unittest.TestCase):
                 character = { guid = "Player-1-1", name = "Test" } }
         } }''')
         with self.assertRaises(LuaDataError):
+            self.adapter.extract_characters(self.forever)
+
+    def test_reads_per_character_database_without_core(self):
+        saved = self.forever / "WTF" / "Account" / "test" / "Realm" / "Hero" / "SavedVariables"
+        saved.mkdir(parents=True)
+        path = saved / "XPGoldTracker.lua"
+        path.write_text('''XPGoldDB = {
+            schemaVersion = 10, character = { guid = "Player-1-3", name = "Hero" },
+            totals = { xp = 100 }, session = { xp = 20 }
+        }''', encoding="utf-8")
+        snapshots = self.adapter.extract_characters(self.forever)
+        self.assertEqual(len(snapshots), 1)
+        self.assertEqual(snapshots[0]["character"]["guid"], "Player-1-3")
+        self.assertEqual(snapshots[0]["totals"]["xp"], 100)
+        self.assertEqual(Path(snapshots[0]["_lua_file"]).resolve(), path.resolve())
+
+    def test_rejects_duplicate_guids_across_sources(self):
+        self.write('''XPGoldTrackerDB = { schemaVersion = 1, chars = {
+            ["Player-1-1"] = { schemaVersion = 10, guid = "Player-1-1",
+                character = { guid = "Player-1-1", name = "Hero" },
+                totals = {}, session = {} }
+        } }''')
+        saved = self.forever / "WTF" / "Account" / "test" / "Realm" / "Hero" / "SavedVariables"
+        saved.mkdir(parents=True)
+        (saved / "XPGoldTracker.lua").write_text('''XPGoldDB = {
+            schemaVersion = 10, character = { guid = "Player-1-1", name = "Hero" },
+            totals = {}, session = {}
+        }''', encoding="utf-8")
+        with self.assertRaisesRegex(LuaDataError, "Duplicate"):
+            self.adapter.extract_characters(self.forever)
+
+    def test_missing_saved_variables(self):
+        with self.assertRaises(FileNotFoundError):
             self.adapter.extract_characters(self.forever)

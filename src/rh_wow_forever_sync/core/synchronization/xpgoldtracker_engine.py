@@ -412,6 +412,8 @@ class XPGoldTrackerSyncEngine:
         snapshots_to_upload = []
         for record in pending:
             snapshot = json.loads(record["snapshot_json"])
+            snapshot.pop("_lua_file", None)
+            snapshot.pop("character", None)
             char_uuid = record.get("character_uuid")
             char_guid = record["character_guid"]
             char_name = record["character_name"]

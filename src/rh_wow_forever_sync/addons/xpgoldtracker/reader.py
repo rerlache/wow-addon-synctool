@@ -1,11 +1,11 @@
 """XPGoldTracker SavedVariables reader."""
 
 import logging
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
-from ..sagalog.reader import Reader, LuaDataError, json_data
+from ..sagalog.reader import LuaDataError, read_assignment
 
 LOGGER = logging.getLogger("RHWoWSync")
 
@@ -48,23 +48,26 @@ def read_xp_saved(path: Path) -> dict:
     Returns:
         dict: The complete XPGoldTrackerDB table with all saved data
     """
-    before = path.stat()
-    if before.st_size > MAX_BYTES:
-        raise LuaDataError("SavedVariables exceeds 16 MiB")
-    with path.open("rb") as stream:
-        source = stream.read(MAX_BYTES + 1)
-    after = path.stat()
-    if (before.st_ino, before.st_mtime_ns, before.st_size) != (after.st_ino, after.st_mtime_ns, after.st_size):
-        raise LuaDataError("WoW is writing SavedVariables; retrying later")
-    data = Reader(source).assignment(b"XPGoldTrackerDB")
+    data = read_assignment(path, b"XPGoldTrackerDB")
     
     # Validate account-level schema
-    if type(data.get("schemaVersion")) is not int or data["schemaVersion"] < 1:
-        raise LuaDataError("Unsupported XPGoldTracker account schema (no schemaVersion)")
+    if type(data.get("schemaVersion")) is not int or data["schemaVersion"] != 1:
+        raise LuaDataError("Unsupported XPGoldTracker account schema")
     
     if not isinstance(data.get("chars"), dict):
         raise LuaDataError("Invalid XPGoldTracker character table")
     
+    return data
+
+
+def read_character_saved(path: Path) -> dict:
+    """Read the current per-character XPGoldDB without executing Lua."""
+    data = read_assignment(path, b"XPGoldDB")
+    version = data.get("schemaVersion")
+    if type(version) is not int or not 1 <= version <= REQUIRED_SCHEMA_VERSION:
+        raise LuaDataError("Unsupported XPGoldTracker character schema")
+    if not isinstance(data.get("character"), dict):
+        raise LuaDataError("Invalid XPGoldTracker character identity")
     return data
 
 
@@ -138,7 +141,7 @@ def extract_xp_snapshot(character_data: dict, language: str = "en", captured_at:
         
         # Phase 2d: capturedAt timestamp
         if captured_at is None:
-            captured_at = int(datetime.utcnow().timestamp())
+            captured_at = int(datetime.now(timezone.utc).timestamp())
         
         if not isinstance(captured_at, int) or captured_at < 0 or captured_at > 9007199254740991:
             msg = f"[XP] Character {char_name}: Invalid captured_at={captured_at}"

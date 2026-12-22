@@ -140,7 +140,7 @@ class Reader:
         return result
 
 
-def read_saved(path: Path) -> dict:
+def read_assignment(path: Path, name: bytes) -> dict:
     before = path.stat()
     if before.st_size > MAX_BYTES:
         raise LuaDataError("SavedVariables exceeds 16 MiB")
@@ -149,7 +149,11 @@ def read_saved(path: Path) -> dict:
     after = path.stat()
     if (before.st_ino, before.st_mtime_ns, before.st_size) != (after.st_ino, after.st_mtime_ns, after.st_size):
         raise LuaDataError("WoW is writing SavedVariables; retrying later")
-    return Reader(source).assignment(b"SagaLogDB")
+    return Reader(source).assignment(name)
+
+
+def read_saved(path: Path) -> dict:
+    return read_assignment(path, b"SagaLogDB")
 
 
 def array(value: Any) -> list:

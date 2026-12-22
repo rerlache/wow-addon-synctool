@@ -6,7 +6,7 @@ from pathlib import Path
 
 from ..base import AddonAdapter
 from .manifest import ADDON_NAME, ADDON_ID, DISPLAY_NAME, DESCRIPTION
-from .reader import LuaDataError, read_xp_saved, extract_xp_snapshot
+from .reader import LuaDataError, read_xp_saved, read_character_saved, extract_xp_snapshot
 
 LOGGER = logging.getLogger("RHWoWSync")
 
@@ -57,6 +57,8 @@ class XPGoldTrackerAdapter(AddonAdapter):
 
         # Find XPGoldTracker.lua in WTF/Account/<Account>/SavedVariables (like SagaLog)
         xp_lua_files = []
+        character_files = []
+        accounts = set()
         for account_path in wtf_path.glob("*"):
             if account_path.is_dir():
                 saved_vars_path = account_path / "SavedVariables"
@@ -65,21 +67,28 @@ class XPGoldTrackerAdapter(AddonAdapter):
                     exact_file = saved_vars_path / f"{expected_filename}.lua"
                     if exact_file.exists():
                         xp_lua_files.append(exact_file)
+                        accounts.add(account_path)
                     else:
                         # Fallback: case-insensitive search
                         for lua_file in saved_vars_path.iterdir():
                             if lua_file.is_file() and lua_file.name.lower() == f"{expected_filename_lower}.lua":
                                 xp_lua_files.append(lua_file)
+                                accounts.add(account_path)
                                 break
+                for lua_file in account_path.glob("*/*/SavedVariables/XPGoldTracker.lua"):
+                    if lua_file.is_file():
+                        character_files.append(lua_file)
+                        accounts.add(account_path)
 
-        if not xp_lua_files:
-            raise FileNotFoundError(f"{expected_filename}.lua not found in WTF/Account/*/SavedVariables")
-        if len(xp_lua_files) != 1:
+        if not xp_lua_files and not character_files:
+            raise FileNotFoundError(f"{expected_filename}.lua not found in account or character SavedVariables")
+        if len(accounts) != 1 or len(xp_lua_files) > 1:
             raise LuaDataError("Multiple XPGoldTracker accounts found; refusing ambiguous synchronization")
         
         return {
             "xp_lua_files": xp_lua_files,
-            "character_count": len(xp_lua_files),
+            "character_files": character_files,
+            "character_count": len(character_files),
         }
 
     def read_saved_variables(self, lua_file: Path) -> dict:
@@ -104,35 +113,43 @@ class XPGoldTrackerAdapter(AddonAdapter):
             language: Language/locale from config (e.g., 'en', 'de')
         
         Returns:
-            list: Snapshots of characters ready for upload (without GUID = skipped)
+            list: Snapshots of characters with source identity and file path
         """
         characters = []
+        seen_guids = set()
         validation = self.validate_forever_folder(forever_folder, addon_name)
         xp_lua_files = validation["xp_lua_files"]
         
+        sources = []
         for lua_file in xp_lua_files:
             data = self.read_saved_variables(lua_file)
-            for guid, character in data["chars"].items():
-                if not isinstance(guid, str) or not guid or not isinstance(character, dict):
-                    raise LuaDataError("Invalid XPGoldTracker character entry")
-                version = character.get("schemaVersion")
-                if type(version) is not int or not 0 <= version <= 10:
-                    raise LuaDataError("Unsupported XPGoldTracker character schema")
-                identity = character.get("character")
-                if not isinstance(identity, dict):
-                    LOGGER.warning("XPGoldTracker character %s has no identity; skipping", guid)
-                    continue
-                if (character.get("guid") != guid or identity.get("identityConflict")
-                        or identity.get("guid") != guid):
-                    raise LuaDataError("Conflicting XPGoldTracker character GUID")
-                
-                # Phase 2: Pass language for locale mapping and schemaVersion: 10 validation
-                snapshot = extract_xp_snapshot(character, language=language)
-                if not snapshot:
-                    LOGGER.warning("XPGoldTracker character %s has no snapshot; skipping", guid)
-                    continue
-                snapshot["_lua_file"] = str(lua_file)
-                characters.append(snapshot)
+            sources.extend((lua_file, guid, character) for guid, character in data["chars"].items())
+        for lua_file in validation["character_files"]:
+            character = read_character_saved(lua_file)
+            sources.append((lua_file, character["character"].get("guid"), character))
+
+        for lua_file, guid, character in sources:
+            if not isinstance(guid, str) or not guid or not isinstance(character, dict):
+                raise LuaDataError("Invalid XPGoldTracker character entry")
+            if guid in seen_guids:
+                raise LuaDataError("Duplicate XPGoldTracker character GUID")
+            seen_guids.add(guid)
+            version = character.get("schemaVersion")
+            if type(version) is not int or not 1 <= version <= 10:
+                raise LuaDataError("Unsupported XPGoldTracker character schema")
+            identity = character.get("character")
+            if not isinstance(identity, dict):
+                raise LuaDataError("XPGoldTracker character has no identity")
+            if (("guid" in character and character["guid"] != guid) or identity.get("identityConflict")
+                    or identity.get("guid") != guid):
+                raise LuaDataError("Conflicting XPGoldTracker character GUID")
+
+            snapshot = extract_xp_snapshot(character, language=language)
+            if not snapshot:
+                raise LuaDataError(f"Invalid XPGoldTracker snapshot for {guid}")
+            snapshot["character"] = identity.copy()
+            snapshot["_lua_file"] = str(lua_file)
+            characters.append(snapshot)
         
         return characters
 

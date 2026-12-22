@@ -1,11 +1,14 @@
 """Durable, single-device SagaLog v2 sync. SavedVariables are read-only."""
 
 import hashlib
+import csv
 import http.client
+import io
 import json
 import os
 import re
 import sqlite3
+import subprocess
 import tempfile
 import threading
 import urllib.error
@@ -101,6 +104,40 @@ def atomic_write(path: Path, source: str) -> None:
     finally:
         if os.path.exists(temporary):
             os.unlink(temporary)
+
+
+def require_wow_stopped() -> None:
+    """Fail closed if Windows cannot reliably enumerate running processes."""
+    if os.name != "nt":
+        raise SyncError("Windows process enumeration is required before writing the addon inbox")
+    try:
+        result = subprocess.run(
+            ["tasklist.exe", "/FO", "CSV", "/NH"], capture_output=True, text=True,
+            check=True, timeout=15, creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+        rows = list(csv.reader(io.StringIO(result.stdout)))
+    except (OSError, subprocess.SubprocessError, csv.Error) as error:
+        raise SyncError("Could not check whether World of Warcraft is running") from error
+    if not rows or any(len(row) < 2 or not row[1].strip().isdigit() for row in rows):
+        raise SyncError("Could not interpret the Windows process list")
+    if any(row[0].lower().startswith("wow") and row[0].lower().endswith(".exe") for row in rows):
+        raise SyncError("Close World of Warcraft before updating the addon inbox")
+
+
+def write_addon_inbox(path: Path, source: str) -> None:
+    require_wow_stopped()
+    data = path.read_bytes()
+    if data == source.encode("ascii"):
+        return
+    descriptor, backup = tempfile.mkstemp(prefix=path.name + ".", suffix=".bak", dir=path.parent)
+    with os.fdopen(descriptor, "wb") as stream:
+        stream.write(data)
+        stream.flush()
+        os.fsync(stream.fileno())
+    require_wow_stopped()
+    if path.read_bytes() != data:
+        raise SyncError(f"Addon inbox changed during backup; original saved as {backup}")
+    atomic_write(path, source)
 
 
 class Store:
@@ -222,7 +259,7 @@ class Engine:
             raise SyncError("Companion is stopping; unfinished changes remain queued")
 
     def write_inbox(self, inbox: dict) -> None:
-        atomic_write(self.inbox, "local _, ns = ...\nns.SyncInbox = " + literal(inbox) + "\n")
+        write_addon_inbox(self.inbox, "local _, ns = ...\nns.SyncInbox = " + literal(inbox) + "\n")
 
     def characters(self, db: dict) -> dict[str, str]:
         entries = []
