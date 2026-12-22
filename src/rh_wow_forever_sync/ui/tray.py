@@ -258,6 +258,9 @@ class Application:
         self.stop, self.wake, self.paused = threading.Event(), threading.Event(), threading.Event()
         self.worker: threading.Thread | None = None
         self.window: tk.Toplevel | None = None
+        self.queue_window: tk.Toplevel | None = None
+        self.queue_close_check = None
+        self.maintenance = False
         self.needs_pairing = False
         root.iconbitmap(default=str(_get_window_icon_path()))
         
@@ -406,6 +409,10 @@ class Application:
                                relief="flat", padx=12, pady=8, cursor="hand2",
                                activebackground="#e9cf92", activeforeground="#171710")
             sync_btn.pack(side="right")
+            queue_btn = tk.Button(button_frame, text=t("queue_title"), command=self.show_queue,
+                                  bg=BG_SECONDARY, fg=TEXT_PRIMARY, relief="flat", padx=12, pady=8,
+                                  cursor="hand2")
+            queue_btn.pack(side="right", padx=(0, 8))
             return
         
         # Setup mode - simplified form
@@ -670,6 +677,68 @@ class Application:
         else:
             self.start()
 
+    def show_queue(self) -> None:
+        if self.queue_window and self.queue_window.winfo_exists():
+            self.queue_window.lift()
+            return
+        if self.config is None or self.needs_pairing or self.stop.is_set():
+            return
+        from .queue_dialog import QueueDialog
+
+        self.maintenance = True
+        self.stop.set()
+        window = self.queue_window = tk.Toplevel(self.root)
+        window.title(t("queue_title"))
+        window.geometry("860x640")
+        wait_label = tk.Label(window, text=t("queue_wait"), wraplength=800)
+        wait_label.pack(padx=12, pady=20)
+        closing = False
+        dialog = None
+
+        def finish() -> None:
+            self.queue_window = None
+            self.queue_close_check = None
+            window.destroy()
+            if self.maintenance:
+                self.maintenance = False
+                self.stop.clear()
+                if self.config and not self.needs_pairing:
+                    self.start()
+
+        def close() -> None:
+            nonlocal closing
+            if dialog is not None and not dialog.can_close():
+                return
+            closing = True
+            if self.worker is None or not self.worker.is_alive():
+                finish()
+
+        def wait_for_worker() -> None:
+            nonlocal dialog
+            if not self.maintenance or not window.winfo_exists():
+                return
+            if self.worker and self.worker.is_alive():
+                window.after(100, wait_for_worker)
+                return
+            if closing:
+                finish()
+                return
+            wait_label.destroy()
+            try:
+                if self.config is None:
+                    raise SyncError(t("err_missing_config"))
+                directory = storage_directory(self.directory, self.config)
+                binding = {key: self.config[key] for key in ("api", "connection", "account", "device")
+                           if key in self.config}
+                dialog = QueueDialog(window, directory, binding)
+                self.queue_close_check = dialog.can_close
+            except (OSError, sqlite3.Error, SyncError) as error:
+                messagebox.showerror(t("queue_title"), str(error), parent=window)
+                finish()
+
+        window.protocol("WM_DELETE_WINDOW", close)
+        window.after(100, wait_for_worker)
+
     def run(self) -> None:
         store = None
         revoked = False
@@ -904,6 +973,13 @@ class Application:
                     self.status.set(t("status_paused_msg"))
                     self.icon.icon = icon_image("#e0a020")
             elif action == "quit":
+                close_check = getattr(self, "queue_close_check", None)
+                if close_check is not None and not close_check():
+                    continue
+                self.maintenance = False
+                if getattr(self, "queue_window", None) and self.queue_window.winfo_exists():
+                    self.queue_window.destroy()
+                    self.queue_window = None
                 self.stop.set()
                 self.status.set(t("status_shutting_down"))
             elif action == "status":
@@ -916,7 +992,8 @@ class Application:
                 if color != "#30b060" and message != self.last_notice:
                     self.icon.notify(message, "RH - WoW Forever Tools Sync")
                     self.last_notice = message
-        if self.stop.is_set() and (self.worker is None or not self.worker.is_alive()):
+        if (self.stop.is_set() and not getattr(self, "maintenance", False)
+                and (self.worker is None or not self.worker.is_alive())):
             self.icon.stop()
             self.root.destroy()
             return

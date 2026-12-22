@@ -36,6 +36,22 @@ TRANSLATIONS = {
         "btn_pair_start": "Verbinden und Starten",
         "btn_disconnect": "Trennen",
         "btn_sync_now": "Jetzt Synchronisieren",
+        "queue_title": "Warteschlange",
+        "queue_wait": "Synchronisierung wird angehalten. Eine laufende Anfrage darf erst abgeschlossen werden.",
+        "queue_help": "Wähle einen Eintrag und bearbeite seine JSON-Felder. Archivierte Einträge sind schreibgeschützt. "
+                      "Solange dieses Fenster geöffnet ist, wird nicht synchronisiert.",
+        "queue_addon": "Addon",
+        "queue_status": "Status",
+        "queue_description": "Aufgabe / Charakter",
+        "queue_json": "Daten (JSON):",
+        "queue_refresh": "Aktualisieren",
+        "queue_save": "Änderung speichern",
+        "queue_discard": "Ungespeicherte Änderungen verwerfen?",
+        "queue_confirm": "Die ursprüngliche Anfrage wird archiviert und eine neue Anfrage erstellt. "
+                         "Eine möglicherweise bereits erfolgte Serververarbeitung kann zu Konflikten oder "
+                         "doppelten Daten führen. SavedVariables werden nicht geändert. Fortfahren?",
+        "queue_saved": "Änderung vorgemerkt. Beim Schließen gilt wieder der vorherige Sync-Status.\n"
+                       "Datenbank-Backup: {}",
         
         # Messages
         "msg_select_forever_folder": "Wähle deinen '_forever_' Ordner (oder Game Edition Ordner)",
@@ -89,9 +105,9 @@ TRANSLATIONS = {
         "label_select_account": "WoW-Accountordner",
         "label_in_game_activation": "In-Game-Aktivierung",
         "label_reload": "Dann /reload eingeben",
-        "label_web_import": "Web-Änderungen erfordern einen Import /reload und einen weiteren Speichern zur Bestätigung",
+        "label_web_import": "Web-Änderungen werden bei geschlossenem WoW direkt importiert; andernfalls wartet der Import",
         "label_check_frequency": "Grün: synchronisiert. Gelb: wartet/pausiert. Rot: Fehler. Gespeicherte Datei wird alle 2 Sekunden überprüft; Web-Änderungen alle 30 Sekunden.",
-        "label_no_direct_save": "Das Tool schreibt nie direkt in SavedVariables.",
+        "label_no_direct_save": "SavedVariables werden nur bei geschlossenem WoW und mit Backup geändert.",
         "label_disable": "Zum Deaktivieren",
         "label_disable_instruction": "/rhaddonSync off, /reload eingeben und dieses Tool beenden",
         "label_exit_tool": "",
@@ -143,6 +159,22 @@ TRANSLATIONS = {
         "btn_pair_start": "Pair and Start",
         "btn_disconnect": "Disconnect",
         "btn_sync_now": "Sync Now",
+        "queue_title": "Queue",
+        "queue_wait": "Stopping synchronization. An active request must finish first.",
+        "queue_help": "Select an entry and edit its JSON fields. Archived entries are read-only. "
+                      "Synchronization is stopped while this window is open.",
+        "queue_addon": "Addon",
+        "queue_status": "Status",
+        "queue_description": "Task / character",
+        "queue_json": "Data (JSON):",
+        "queue_refresh": "Refresh",
+        "queue_save": "Save changes",
+        "queue_discard": "Discard unsaved changes?",
+        "queue_confirm": "The original request will be archived and a new request created. "
+                         "An earlier server-side success may cause conflicts or duplicate data. "
+                         "SavedVariables are not changed. Continue?",
+        "queue_saved": "Change queued. Closing this window restores the previous sync state.\n"
+                       "Database backup: {}",
         
         # Messages
         "msg_select_forever_folder": "Select your '_forever_' folder (or game edition folder)",
@@ -196,9 +228,9 @@ TRANSLATIONS = {
         "label_select_account": "WoW account folder",
         "label_in_game_activation": "In-game activation",
         "label_reload": "Then /reload",
-        "label_web_import": "Web changes require an import /reload and another save for confirmation",
+        "label_web_import": "Web changes are imported directly while WoW is closed; otherwise the import waits",
         "label_check_frequency": "Green: synced. Yellow: waiting/paused. Red: error. Saved file is checked every 2 seconds; web changes every 30 seconds.",
-        "label_no_direct_save": "The tool never writes to SavedVariables directly.",
+        "label_no_direct_save": "SavedVariables are changed only while WoW is closed and with a backup.",
         "label_disable": "To disable",
         "label_disable_instruction": "/rhaddonSync off, /reload and exit this tool",
         "label_exit_tool": "",
