@@ -176,6 +176,40 @@ def test_install_button_is_disabled_without_checksum():
     label.set.assert_called_once_with("Missing checksum")
 
 
+def test_settings_install_buttons_follow_update_availability():
+    from rh_wow_forever_sync.ui import tray
+
+    root = tray.tk.Tk()
+    root.withdraw()
+    app = tray.Application.__new__(tray.Application)
+    app.root = root
+    app.settings = settings.load_settings(None)
+    app.update_status = "Not checked"
+    app.update_busy = False
+    app.latest_release = None
+    app.install_update = Mock()
+    toplevel = tray.tk.Toplevel
+
+    def hidden_window(parent):
+        window = toplevel(parent)
+        window.withdraw()
+        return window
+
+    try:
+        with patch.object(tray.tk, "Toplevel", side_effect=hidden_window):
+            app.show_settings()
+        assert len(app._update_controls) == 2
+        assert all(str(button["state"]) == "disabled" for _, button in app._update_controls)
+        entry, _ = release("v1.2.0")
+        app.latest_release = updater.select_release([entry], "1.0.0", False)
+        app._refresh_update_controls()
+        assert all(str(button["state"]) == "normal" for _, button in app._update_controls)
+        app._update_controls[0][1].invoke()
+        app.install_update.assert_called_once()
+    finally:
+        root.destroy()
+
+
 @pytest.mark.skipif(os.name != "nt", reason="Windows updater")
 def test_install_button_downloads_only_after_confirmation(tmp_path):
     from rh_wow_forever_sync.ui import tray
@@ -287,10 +321,13 @@ def test_update_helper_replaces_only_isolated_test_files(tmp_path):
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows updater")
-def test_update_helper_restores_original_when_replacement_fails(tmp_path):
+@pytest.mark.parametrize("stage_exists", [False, True])
+def test_update_helper_restores_original_when_replacement_fails(tmp_path, stage_exists):
     original = tmp_path / "RHWoWSync.exe"
     original.write_bytes(b"original")
     staged = tmp_path / "missing.exe"
+    if stage_exists:
+        staged.write_bytes(b"not an executable")
     parent = subprocess.Popen([sys.executable, "-c", "pass"])
     parent.wait(timeout=30)
     script = Path(updater.__file__).with_name("apply_update.ps1").read_text(encoding="utf-8")
@@ -309,6 +346,7 @@ def test_update_helper_restores_original_when_replacement_fails(tmp_path):
     )
     assert result.returncode != 0
     assert original.read_bytes() == b"original"
+    assert staged.exists() == stage_exists
     assert not Path(str(staged) + ".backup").exists()
 
 

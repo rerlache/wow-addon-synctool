@@ -178,7 +178,7 @@ older fields.
   **Install Update** to confirm a verified download, stop synchronization and
   restart with the new EXE. The previous EXE is retained as a backup beside it.
   Automatic downloads are not yet available. Releases without `SHA256SUMS.txt`
-  are shown with a warning and cannot be installed automatically. Older releases
+  are shown with a warning and cannot be installed by the button. Older releases
   can be viewed under About > Open GitHub Releases.
 - Logging: file logging, log level, size and backup limits, rotation and
   diagnostic export. Tokens and common credential fields are redacted.
