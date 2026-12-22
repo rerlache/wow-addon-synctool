@@ -31,7 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Update checks recognize releases that lack a checksum file while blocking automatic downloads for them.
 - Build-Fehler durch Cleanup des dist-Ordners bei aktiven EXE-Prozessen
 
-Automatic update installation is not yet available.
+Update installation requires confirmation; automatic downloads are not yet available.
 
 ## [0.1.0] - 2026-12-21
 
