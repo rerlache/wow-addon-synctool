@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [1.1.0] - 2026-12-22
 
 ### Added
+- A confirmed update installation button with checksum verification, runtime check,
+  application restart and an executable backup.
 - Settings and About pages, including access from the system-tray menu.
 - Configurable logging, redacted log export and WoW launcher controls.
 - GitHub release checks with stable and beta channels and checksum-verified download support.
@@ -59,6 +61,7 @@ Automatic update installation is not yet available.
 ## Notes
 
 This is the foundation for the RH - WoW Forever Tools ecosystem. The sync client is designed to support multiple addons with web synchronization capabilities, starting with SagaLog and expanding to other addons as they receive sync support.
+
 
 
 
