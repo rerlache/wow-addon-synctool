@@ -12,7 +12,7 @@ Part of the **RH - WoW Forever Tools** suite of World of Warcraft addons crafted
 - 💾 **Durable Storage**: Local SQLite database for reliable data management
 - 🔐 **Secure**: HTTPS-only API communication with device pairing
 - ⏱️ **Smart Timing**: File watching (2s) and web polling (30s) for efficient sync
-- 🛡️ **Safe**: Atomic writes, never touches SavedVariables directly
+- 🛡️ **Safe**: Guarded, backed-up and atomic addon imports
 - 🎮 **Multi-Character**: Sync all characters in a WoW account
 - 🪟 **System Tray**: Lightweight Windows system tray application
 - 🧩 **Modular**: Addon-agnostic design supporting multiple addons with web-sync
@@ -43,11 +43,14 @@ Snapshot uploads use the portal's `requestId` and flat snapshot format. The
 request ID is stable when retrying the same queued records. Queue
 deduplication tracks snapshot content rather than only the session start.
 
-SagaLog imports are staged in its addon inbox, not written to SavedVariables.
-The client must be closed before the inbox is changed; each change preserves a
-backup next to the inbox. Start WoW afterward to load the staged changes, then
-save them by logging out or reloading. Process enumeration fails closed, but
-cannot prevent WoW from being started during the small interval after the check.
+SagaLog imports are staged in its addon inbox. When WoW is closed, the client
+validates the complete batch and its local preconditions, backs up SavedVariables,
+and applies it atomically; the portal is acknowledged only after the receipt is
+persisted. While WoW is running, SavedVariables and the inbox are not modified:
+an already staged batch can be imported by the addon, otherwise it remains queued
+until the game closes. The inbox and SavedVariables backups are kept next to their
+original files. Process enumeration fails closed, but cannot prevent WoW from
+starting in the small interval after the final check.
 
 ## Quick Start
 

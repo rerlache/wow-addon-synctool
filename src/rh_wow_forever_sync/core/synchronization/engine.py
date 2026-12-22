@@ -1,4 +1,4 @@
-"""Durable, single-device SagaLog v2 sync. SavedVariables are read-only."""
+"""Durable, single-device SagaLog v2 sync."""
 
 import hashlib
 import csv
@@ -15,11 +15,12 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+from contextlib import contextmanager
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
-from ...addons.sagalog.reader import LuaDataError, array, json_data, literal, read_saved
+from ...addons.sagalog.reader import Reader, array, json_data, literal, read_saved
 
 GUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\Z")
 TYPES = {"text", "quest", "item", "item_name", "legacy", "boss", "rep", "prof", "level"}
@@ -28,6 +29,10 @@ FIELDS = ("characterId", "type", "text", "details", "tags", "payload", "location
 
 
 class SyncError(ValueError):
+    pass
+
+
+class WowRunningError(SyncError):
     pass
 
 
@@ -93,7 +98,7 @@ class Api:
 def atomic_write(path: Path, source: str) -> None:
     data = source.encode("ascii")
     if len(data) > 16 * 1024 * 1024:
-        raise SyncError("Import inbox exceeds 16 MiB")
+        raise SyncError("Addon file exceeds 16 MiB")
     descriptor, temporary = tempfile.mkstemp(prefix=".sagalog-", suffix=".tmp", dir=path.parent)
     try:
         with os.fdopen(descriptor, "wb") as stream:
@@ -121,7 +126,7 @@ def require_wow_stopped() -> None:
     if not rows or any(len(row) < 2 or not row[1].strip().isdigit() for row in rows):
         raise SyncError("Could not interpret the Windows process list")
     if any(row[0].lower().startswith("wow") and row[0].lower().endswith(".exe") for row in rows):
-        raise SyncError("Close World of Warcraft before updating the addon inbox")
+        raise WowRunningError("Close World of Warcraft before updating addon files")
 
 
 def write_addon_inbox(path: Path, source: str) -> None:
@@ -137,6 +142,138 @@ def write_addon_inbox(path: Path, source: str) -> None:
     require_wow_stopped()
     if path.read_bytes() != data:
         raise SyncError(f"Addon inbox changed during backup; original saved as {backup}")
+    atomic_write(path, source)
+
+
+def lua_equal(left: Any, right: Any) -> bool:
+    if isinstance(left, dict) and isinstance(right, dict):
+        return left.keys() == right.keys() and all(lua_equal(left[key], right[key]) for key in left)
+    if type(left) is bool or type(right) is bool:
+        return type(left) is type(right) and left == right
+    return left == right
+
+
+@contextmanager
+def saved_import_lock(path: Path):
+    if os.name != "nt":
+        raise SyncError("Windows file locking is required before importing SavedVariables")
+    import msvcrt
+
+    with path.with_name(path.name + ".sync.lock").open("a+b") as lock:
+        lock.seek(0)
+        try:
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError as error:
+            raise SyncError("Another process is importing these SavedVariables") from error
+        try:
+            yield
+        finally:
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
+
+
+def import_saved_inbox(path: Path, inbox: dict, account_id: str, connection_id: str) -> None:
+    """Apply a pending batch only when its saved-data preconditions still hold."""
+    require_wow_stopped()
+    with saved_import_lock(path):
+        _import_saved_inbox(path, inbox, account_id, connection_id)
+
+
+def _import_saved_inbox(path: Path, inbox: dict, account_id: str, connection_id: str) -> None:
+    original = path.read_bytes()
+    db = Reader(original).assignment(b"SagaLogDB")
+    if (type(db.get("schemaVersion")) is not int or db["schemaVersion"] < 2
+            or db.get("syncAccountId") != account_id or db.get("syncConnectionId") != connection_id
+            or not isinstance(db.get("chars"), dict)
+            or inbox.get("accountId") != account_id or inbox.get("connectionId") != connection_id):
+        raise SyncError("SavedVariables or inbox do not match the selected account and connection")
+    batch = inbox.get("batchId")
+    through = inbox.get("through")
+    entries = inbox.get("entries")
+    if (inbox.get("version") != 2 or not isinstance(batch, str) or not GUID.fullmatch(batch)
+            or type(through) is not int or through < 1
+            or not isinstance(entries, list) or len(entries) > 100):
+        raise SyncError("Invalid pending import batch")
+    previous_through = db.get("syncThrough", 0)
+    if type(previous_through) is not int or through <= previous_through:
+        raise SyncError("Pending import has an outdated or invalid sequence")
+
+    tasks: dict[str, tuple[str, str, int, dict]] = {}
+    for char_key, character in db["chars"].items():
+        if not isinstance(char_key, str) or not isinstance(character, dict):
+            raise SyncError("Invalid SavedVariables character")
+        for location in ("active", "history"):
+            for index, task in enumerate(array(character.get(location)), 1):
+                if not isinstance(task, dict):
+                    raise SyncError("Invalid SavedVariables task")
+                task_id = task.get("syncId")
+                if not isinstance(task_id, str) or not GUID.fullmatch(task_id) or task_id in tasks:
+                    raise SyncError("Missing or duplicate task syncId; offline import stopped")
+                tasks[task_id] = (char_key, location, index, task)
+
+    changes = []
+    seen = set()
+    for entry in entries:
+        if not isinstance(entry, dict):
+            raise SyncError("Invalid pending import entry")
+        task_id, char_key = entry.get("id"), entry.get("charKey")
+        if (not isinstance(task_id, str) or not GUID.fullmatch(task_id) or task_id in seen
+                or not isinstance(char_key, str) or char_key not in db["chars"]
+                or type(entry.get("deleted")) is not bool):
+            raise SyncError("Invalid or duplicate pending import entry")
+        seen.add(task_id)
+        current = tasks.get(task_id)
+        expected = Reader(literal(entry.get("expected")).encode("ascii")).value()
+        if (not lua_equal(current[3] if current else None, expected)
+                or (current and (current[0] != char_key or current[1] != entry.get("expectedLocation")))):
+            raise SyncError("Import conflict: local task changed; no SavedVariables were modified")
+        task = entry.get("task")
+        if not entry["deleted"]:
+            if (not isinstance(task, dict) or task.get("syncId") != task_id
+                    or task.get("type") not in TYPES or not isinstance(task.get("text"), str)
+                    or type(task.get("done")) is not bool
+                    or entry.get("location") not in ("active", "history")
+                    or (entry["location"] == "history" and not task["done"])):
+                raise SyncError("Invalid pending import task")
+            task = Reader(literal(task).encode("ascii")).value()
+        changes.append((entry, current, task))
+
+    deleted = db.get("syncDeleted")
+    if deleted is not None and not isinstance(deleted, dict):
+        raise SyncError("Invalid addon deletion records")
+    for entry, current, task in changes:
+        if current:
+            char_key, location, index, _ = current
+            source = array(db["chars"][char_key][location])
+            # Earlier removals can shift indices, so identify the task again.
+            index = next(i for i, item in enumerate(source) if item.get("syncId") == entry["id"])
+            source.pop(index)
+            db["chars"][char_key][location] = {i: item for i, item in enumerate(source, 1)}
+        if not entry["deleted"]:
+            if deleted is not None:
+                deleted.pop(entry["id"], None)
+            destination = db["chars"][entry["charKey"]][entry["location"]]
+            items = array(destination)
+            if current and current[1] == entry["location"]:
+                items.insert(index, task)
+            else:
+                items.append(task)
+            db["chars"][entry["charKey"]][entry["location"]] = {
+                i: item for i, item in enumerate(items, 1)
+            }
+    db["syncThrough"] = through
+    db["syncReceipt"] = {"batchId": batch, "accepted": True, "through": through}
+    source = "SagaLogDB = " + literal(db) + "\n"
+    if not lua_equal(Reader(source.encode("ascii")).assignment(b"SagaLogDB"), db):
+        raise SyncError("SavedVariables cannot be serialized safely")
+    descriptor, backup = tempfile.mkstemp(prefix=path.name + ".", suffix=".bak", dir=path.parent)
+    with os.fdopen(descriptor, "wb") as stream:
+        stream.write(original)
+        stream.flush()
+        os.fsync(stream.fileno())
+    require_wow_stopped()
+    if path.read_bytes() != original:
+        raise SyncError(f"SavedVariables changed during import; original saved as {backup}")
     atomic_write(path, source)
 
 
@@ -338,8 +475,13 @@ class Engine:
             if not isinstance(receipt, dict):
                 raise SyncError("Invalid persisted import receipt")
             if pending["inbox"]["entries"] and receipt.get("batchId") != pending["inbox"]["batchId"]:
-                self.write_inbox(pending["inbox"])
-                return "Webaenderungen bereit: /reload, danach nochmals /reload oder ausloggen."
+                try:
+                    self.write_inbox(pending["inbox"])
+                    import_saved_inbox(self.saved, pending["inbox"], self.account_id, self.api.connection)
+                except WowRunningError:
+                    return "WoW laeuft: Import wartet auf das Addon oder das Beenden des Spiels."
+                db = read_saved(self.saved)
+                receipt = db.get("syncReceipt", {})
             if pending["inbox"]["entries"] and receipt.get("accepted") is not True:
                 self.write_inbox({})
                 state["pending"] = None
@@ -356,7 +498,10 @@ class Engine:
                     state["base"][task["id"]] = task
             state["pending"] = None
             self.store.save()
-            self.write_inbox({})
+            try:
+                self.write_inbox({})
+            except WowRunningError:
+                return "Import bestaetigt; Inbox bleibt unveraendert, solange WoW laeuft."
         self.flush_outbox()
         characters = self.characters(db)
         local, raw = local_snapshot(db, characters)
@@ -451,5 +596,9 @@ class Engine:
             state["pending"] = None
             self.store.save()
             return "Addon-Aenderungen uebertragen und bestaetigt."
-        self.write_inbox(inbox)
-        return "Webaenderungen bereit: /reload, danach nochmals /reload oder ausloggen."
+        try:
+            self.write_inbox(inbox)
+            import_saved_inbox(self.saved, inbox, self.account_id, self.api.connection)
+        except WowRunningError:
+            return "WoW laeuft: Import wartet auf das Addon oder das Beenden des Spiels."
+        return "Webaenderungen lokal importiert; Portalbestaetigung folgt."
